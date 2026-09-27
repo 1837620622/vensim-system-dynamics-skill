@@ -1,21 +1,38 @@
-MIT License
+Vensim Skill Non-Commercial License
+SPDX-License-Identifier: LicenseRef-Vensim-Skill-NonCommercial
 
-Copyright (c) 2026 1837620622
+Copyright (c) 传康KK（万能程序员） / GitHub 1837620622
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Permission is granted to use, copy, study, and modify this software and its
+associated documentation (the "Software") solely for non-commercial learning,
+research, and personal use. Non-commercial redistribution of the Software and
+its modifications is permitted if this license and the above attribution are
+retained, changes are identified, and the same non-commercial restrictions are
+included. Attribution belongs in documentation; no watermark on a model figure
+is required.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Commercial use is prohibited. This includes selling copies or modifications,
+incorporating the Software into paid products or services, providing paid
+modeling or consulting with the Software, and using it for commercial client
+deliverables. No patent or trademark rights are granted. This is a source-
+available non-commercial license, not an OSI-approved open source license.
+
+User-provided data and model content remain subject to their owners' rights.
+Third-party components retain their own licenses. Copies of earlier versions
+released under a different license remain governed by the license accompanying
+those versions; this license does not revoke previously granted permissions.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+IMPLIED, INCLUDING BUT NOT LIMITED TO MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE AND NONINFRINGEMENT. TO THE EXTENT PERMITTED BY APPLICABLE LAW, THE
+AUTHORS SHALL NOT BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING
+FROM THE SOFTWARE OR ITS USE.
+
+作者：传康KK（万能程序员）
+微信：1837620622（传康Kk）
+邮箱：chuankangkk1@gmail.com
+咸鱼 / B站：万能程序员
+
+中文说明：仅限非商业学习、研究和个人使用。禁止商业使用、付费分发、
+收费服务集成和商业客户交付。复制、修改及非商业再分发须保留作者署名
+和本许可证；修改版本须说明修改。署名放在文档中，无需在模型图上加水印。

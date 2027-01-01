@@ -131,15 +131,15 @@ Compared with the earlier 2.10.0 build, where every information link was drawn a
 
 No title by default, a thin frame with inward ticks and no grid; curves differ by both colour and line style so they survive black-and-white printing. Many samples become 5–95% and 25–75% bands. The style follows Rahmandad and Sterman (2012); sources for notation and layout are listed in [NOTATION.md](skills/vensim-skill/references/NOTATION.md) (Chinese).
 
-Output size, style and axis range are selectable (`--size`, `--style`, `--xlabel/--ylabel`, `--xlim/--ylim`, `--palette`, `--panel-labels`; all rendered from the bundled example model):
+Output size, style and axis range are selectable (`--size`, `--style`, `--xlabel/--ylabel`, `--xlim/--ylim`, `--palette`, `--panel-labels`; all rendered from the bundled example model). The table below shows the same three scenarios (`基准` / `快速调整` / `提高目标库存`, variable `库存`) in the three styles at 4K:
 
 | `--style default` (4K) | `--style plain` (4K) | `--style report` (4K) |
 | --- | --- | --- |
-| ![default](docs/assets/style_default.png) | ![plain](docs/assets/style_plain.png) | ![report](docs/assets/style_report.png) |
+| ![default](docs/assets/style_scenarios_default.png) | ![plain](docs/assets/style_scenarios_plain.png) | ![report](docs/assets/style_scenarios_report.png) |
 
-Default and report use the Okabe–Ito colour-blind-safe palette; `plain` is all black with each curve numbered once (1, 2, 3 at the curve end or separation point, avoiding the legend, other curves and the frame); the legend picks a blank corner of the axes that touches no curve, or moves to the right of the axes when none fits; the y range is rounded to cover the data and the x range is the full model run; non-background pixels cover about 94% of the canvas (thresholds in [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md) (Chinese)).
+`default` and `report` use the Okabe–Ito colour-blind-safe palette: `default` draws 1.3 pt lines and numbers each curve once (1, 2, 3 at the curve end or separation point, avoiding the legend, other curves and the frame); `report` draws 1.6 pt lines without curve numbers and relies on the legend alone. `plain` is all black and separates curves by line style (solid, dashed, dash-dot) and numbers, so it survives black-and-white printing. The legend picks a blank corner of the axes that touches no curve, or moves to the right of the axes when none fits; the y range is rounded to cover the data and the x range is the full model run; non-background pixels cover about 94% of the canvas (thresholds in [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md) (Chinese)). Single-variable minimal example (`--style default`): [docs/assets/style_default.png](docs/assets/style_default.png).
 
-All three plots above, the phase plot, the small multiples and the structure diagrams below are generated at 4K (`--size 4k`, 3840×2160) and rendered with the bundled Source Han Sans SC Regular; the `goal` report flow defaults to 4K with the report style. Scenario comparison at 4K: [docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png).
+All three plots above, the phase plot, the small multiples and the structure diagrams below are generated at 4K (`--size 4k`, 3840×2160) and rendered with the bundled Source Han Sans SC Regular; the `goal` report flow defaults to 4K with the report style.
 
 | Phase plot (4K, adaptive axes with a unit note when units differ, open start marker, direction arrows) | Small multiples (4K, `--plot-style grid --panel-labels`) |
 | --- | --- |
@@ -147,7 +147,7 @@ All three plots above, the phase plot, the small multiples and the structure dia
 
 Phase plots force equal axes only when both axes share the same unit; when the units differ (here `件/Month` against `件`) the axes fill the canvas adaptively and a unit note is drawn inside the top-right corner; see [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md) (Chinese).
 
-Structure diagrams: `preview` renders SVG/HTML/PNG from the MDL sketch geometry; PNG supports 1080p/2k/4K, `--view NAME` exports one view and `--view all` exports an overview of all views; shadow variables are written `<name>` without inner spaces. Text widths are estimated and differ slightly from Vensim. Left: `ev_adoption_zh` at `preview --size 4k` (3840×2160); right: `health_model` three-view overview at `preview --view all --size 2160x3840` after re-layout under the 2.11.0 rules (`visual --strict` passes on all three views).
+Structure diagrams: `preview` renders SVG/HTML/PNG from the MDL sketch geometry; PNG supports 1080p/2k/4K, `--view NAME` exports one view and `--view all` exports an overview of all views; shadow variables are written `<name>` without inner spaces. Text widths are estimated and differ slightly from Vensim. Left: `ev_adoption_zh` at `preview --size 4k` (3840×2160); right: `health_model` three-view overview at `preview --view all --size 2160x3840` after re-layout under the 2.11.0 rules (`visual --strict` passes on all three views). `--view all` trims each view to its content bounding box and stacks the views with one shared scale (so text is the same size in every view) and uniform margins; the overview only lays out the views and never moves model coordinates. In the right image the `Productivity Ratio` / `Workyear Ratio` group at the bottom left of the Delivery view is already detached from its main cluster in `health_model` (`layout` places that unconnected group below the main cluster), so a blank gap remains between the two.
 
 | ![EV adoption 4K structure diagram](docs/assets/ev_adoption_zh_4k.png) | ![health_model overview](docs/assets/health_overview_4k.png) |
 | --- | --- |

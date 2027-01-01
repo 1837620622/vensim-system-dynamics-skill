@@ -131,15 +131,15 @@ Duggan 教材的 Student Flows 模型。原图有文字重叠、连线交叉和�
 
 默认无标题、细边框、刻度朝内、无网格，曲线用颜色和线型同时区分，黑白打印也分得清；样本多时改画 5–95% 和 25–75% 分位带。样式参照 Rahmandad 与 Sterman（2012）的报告规范；符号与布局依据见 [NOTATION.md](skills/vensim-skill/references/NOTATION.md)。
 
-输出尺寸、风格与坐标范围可选（`--size`、`--style`、`--xlabel/--ylabel`、`--xlim/--ylim`、`--palette`、`--panel-labels`，均由仓库自带示例模型实际渲染）：
+输出尺寸、风格与坐标范围可选（`--size`、`--style`、`--xlabel/--ylabel`、`--xlim/--ylim`、`--palette`、`--panel-labels`，均由仓库自带示例模型实际渲染）。下表是同一组三情景（`基准` / `快速调整` / `提高目标库存`，变量 `库存`）在三种样式下的 4K 样张：
 
 | `--style default`（4K） | `--style plain`（4K） | `--style report`（4K） |
 | --- | --- | --- |
-| ![default](docs/assets/style_default.png) | ![plain](docs/assets/style_plain.png) | ![report](docs/assets/style_report.png) |
+| ![default](docs/assets/style_scenarios_default.png) | ![plain](docs/assets/style_scenarios_plain.png) | ![report](docs/assets/style_scenarios_report.png) |
 
-默认与 report 都用 Okabe–Ito 色盲安全配色；`plain` 全黑，每条曲线只标一次编号（1、2、3，末端或分离处，避让图例、其它曲线与边框）；图例自动选坐标区内不与曲线相交的空白角落，放不下时移到坐标区右侧；纵轴按数据范围取整，横轴为模型全程；非背景像素包围盒占画布约 94%（上限与阈值见 [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md#出图质量验收标准测试-teststest_plot_qualitypy-逐条断言)）。
+`default` 与 `report` 都用 Okabe–Ito 色盲安全配色：`default` 线宽 1.3 pt，并在每条曲线末端或分离处标一次编号（1、2、3，避让图例、其它曲线与边框）；`report` 线宽 1.6 pt，不标曲线编号、只用图例区分。`plain` 全黑，靠实线/虚线/点划线线型与编号区分，黑白打印也分得清。图例自动选坐标区内不与曲线相交的空白角落，放不下时移到坐标区右侧；纵轴按数据范围取整，横轴为模型全程；非背景像素包围盒占画布约 94%（上限与阈值见 [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md#出图质量验收标准测试-teststest_plot_qualitypy-逐条断言)）。单变量最简示例（`--style default`）：[docs/assets/style_default.png](docs/assets/style_default.png)。
 
-以上三张与下方相位图、小多图、结构图样张均已按 4K（`--size 4k`，3840×2160）生成，并用内置思源黑体（Source Han Sans SC Regular）渲染；`goal` 报告流程默认就是 4K + report 风格。情景对比 4K：[docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png)。
+以上三张与下方相位图、小多图、结构图样张均已按 4K（`--size 4k`，3840×2160）生成，并用内置思源黑体（Source Han Sans SC Regular）渲染；`goal` 报告流程默认就是 4K + report 风格。
 
 | 相位图（4K，异量纲自适应铺满并标注，起点空心圆 + 方向箭头） | 小多图（4K，`--plot-style grid --panel-labels`） |
 | --- | --- |
@@ -147,7 +147,7 @@ Duggan 教材的 Student Flows 模型。原图有文字重叠、连线交叉和�
 
 相位图只在两轴量纲相同时强制等比例；量纲不同（如图中 `件/Month` 对 `件`）时自适应铺满画布，并在图内右上角标注量纲提示，见 [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md)。
 
-结构图：`preview` 按 MDL 草图几何渲染 SVG/HTML/PNG，PNG 可出 1080p/2k/4K，`--view 视图名` 按视图导出，`--view all` 导出全部视图一览；阴影变量写 `<名称>`（无内侧空格）。字宽是估算值，与 Vensim 中的显示略有差别。下图左为 `ev_adoption_zh` 的 `preview --size 4k`（3840×2160），右为 `health_model` 三视图按 2.11.0 规则重排后的 `preview --view all --size 2160x3840` 一览（三视图 `visual --strict` 零缺陷）。
+结构图：`preview` 按 MDL 草图几何渲染 SVG/HTML/PNG，PNG 可出 1080p/2k/4K，`--view 视图名` 按视图导出，`--view all` 导出全部视图一览；阴影变量写 `<名称>`（无内侧空格）。字宽是估算值，与 Vensim 中的显示略有差别。下图左为 `ev_adoption_zh` 的 `preview --size 4k`（3840×2160），右为 `health_model` 三视图按 2.11.0 规则重排后的 `preview --view all --size 2160x3840` 一览（三视图 `visual --strict` 零缺陷）。`--view all` 把每个视图裁到各自的内容包围盒，用同一比例尺（各视图字号一致）与统一边距纵向排列；总览只排版视图，不改模型坐标——右图 Delivery 视图左下角的 `Productivity Ratio` / `Workyear Ratio` 一组在 `health_model` 里本来就与主体分离（`layout` 把不连接的这一组排在主体下方），所以它与主体之间仍留有一段空白。
 
 | ![新能源汽车推广 4K 结构图](docs/assets/ev_adoption_zh_4k.png) | ![health_model 视图一览](docs/assets/health_overview_4k.png) |
 | --- | --- |

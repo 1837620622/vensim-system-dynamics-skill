@@ -497,19 +497,26 @@ def render_view_png(view, lines, output, size=None, dpi=150, show_ids=False):
         "width_px": pixel_size[0],
         "height_px": pixel_size[1],
         "dpi": dpi,
+        "content_bounds": [xmin, ymin, xmax, ymax],
         "resolved_font_families": fonts["font.family"],
         "glyph_coverage": font_info,
     }
 
 
 def render_overview_png(views, lines, output, size=None, dpi=150):
-    """全部视图一览：每个 Vensim 视图按自身版面渲染成一块，纵向排列并标出视图名。"""
+    """全部视图一览：每个视图按内容包围盒裁紧，统一比例尺与边距纵向排列并标出视图名。
+
+    每个视图先按自身几何渲染，再裁到非背景像素包围盒（不裁内容），所有视图共用同一
+    px/单位 比例尺（字号与线宽跨视图一致）和同一外边距；指定 --size 时严格按像素尺寸，
+    比例尺取能同时放下最宽视图与全部视图高度的最大值，余下空间均分到边距与视图间距。
+    """
     try:
         import matplotlib
 
         matplotlib.use("Agg")
         import matplotlib.image as mpimg
         import matplotlib.pyplot as plt
+        import numpy as np
     except ImportError as exc:  # pragma: no cover - 依赖可选
         raise RuntimeError(
             "导出 PNG 预览需要可选依赖 matplotlib（requirements/plots.txt）"
@@ -527,25 +534,37 @@ def render_overview_png(views, lines, output, size=None, dpi=150):
         for index, view in enumerate(views):
             target = Path(folder) / f"view_{index}.png"
             info = render_view_png(view, lines, target, size=None, dpi=150)
-            panels.append((view.name, target.read_bytes(), info["width_px"], info["height_px"]))
-    margin = 30
-    gap = 26
-    label_px = 38
-    base_width = max(panel[2] for panel in panels)
-    natural = []
-    for _name, _data, width, height in panels:
-        scaled_h = max(1, round(height * base_width / width))
-        natural.append(scaled_h)
-    natural_height = margin * 2 + sum(label_px + h for h in natural) + gap * (len(panels) - 1)
+            image = mpimg.imread(io.BytesIO(target.read_bytes()), format="png")
+            ink = (image[..., :3] < 0.97).any(axis=2)
+            rows, cols = np.flatnonzero(ink.any(axis=1)), np.flatnonzero(ink.any(axis=0))
+            crop = image[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1] if rows.size else image
+            # 单视图面板按内容包围盒加两侧 24 单位留白渲染；按此换算面板的 px/单位 比例
+            xmin, ymin, xmax, ymax = info["content_bounds"]
+            data_w, data_h = max(120.0, xmax - xmin + 48.0), max(80.0, ymax - ymin + 48.0)
+            px_per_unit = min(info["width_px"] / data_w, info["height_px"] / data_h)
+            panels.append(
+                (view.name, crop, crop.shape[1] / px_per_unit, crop.shape[0] / px_per_unit)
+            )
+    margin = 30.0
+    gap = 26.0
+    label_units = 19.0
+    widest = max(panel[2] for panel in panels)
+    total_h = sum(panel[3] for panel in panels)
+    count = len(panels)
     if pixel_size is None:
-        width_px = max(SIZE_MIN_SIDE, base_width + 2 * margin)
-        height_px = max(SIZE_MIN_SIDE, natural_height)
+        width_px = max(SIZE_MIN_SIDE, round(widest * 2 + 2 * margin))
+        height_px = max(
+            SIZE_MIN_SIDE,
+            round((total_h + label_units * count) * 2 + gap * (count - 1) + 2 * margin),
+        )
     else:
         width_px, height_px = pixel_size
     content_w = width_px - 2 * margin
-    content_h = height_px - 2 * margin
-    scale = min(content_w / base_width, content_h / max(1, natural_height - 2 * margin))
-    panel_by_name = {name: data for name, data, _, _ in panels}
+    content_h = height_px - 2 * margin - gap * (count - 1)
+    scale = min(content_w / widest, content_h / (total_h + label_units * count))
+    label_px = label_units * scale
+    used_h = (total_h + label_units * count) * scale + gap * (count - 1)
+    slot_extra = max(0.0, (height_px - 2 * margin - used_h) / (count + 1))
     fonts, font_info = font_support.resolve_plot_fonts("".join(names) + "0123456789/", None)
     if font_info["missing_chars"]:
         font_info["warning"] = font_support.warn_missing_glyphs(
@@ -559,26 +578,22 @@ def render_overview_png(views, lines, output, size=None, dpi=150):
         ax.set_ylim(height_px, 0)
         ax.axis("off")
         px_to_pt = 72.0 / dpi
-        used_h = sum(label_px * scale + h * scale for h in natural) + gap * (len(panels) - 1)
-        cursor = max(margin, (height_px - used_h) / 2)
-        panel_w = base_width * scale
-        x0 = (width_px - panel_w) / 2
-        for (name, _data, _width, _height), scaled_h in zip(panels, natural, strict=False):
-            title_size = max(6.0, 26 * scale * px_to_pt * 1.0)
+        cursor = margin + slot_extra
+        for name, crop, width_units, height_units in panels:
+            block_w, block_h = width_units * scale, height_units * scale
+            x0 = (width_px - block_w) / 2
             ax.text(
                 x0,
-                cursor + label_px * scale * 0.62,
+                cursor + label_px * 0.62,
                 name,
-                fontsize=title_size,
+                fontsize=max(6.0, 13.0 * scale * px_to_pt),
                 color="#161616",
                 ha="left",
                 va="center",
             )
-            cursor += label_px * scale
-            panel_h = scaled_h * scale
-            image = mpimg.imread(io.BytesIO(panel_by_name[name]), format="png")
-            ax.imshow(image, extent=(x0, x0 + panel_w, cursor + panel_h, cursor), zorder=2)
-            cursor += panel_h + gap
+            cursor += label_px
+            ax.imshow(crop, extent=(x0, x0 + block_w, cursor + block_h, cursor), zorder=2)
+            cursor += block_h + gap + slot_extra
         fig.savefig(output, dpi=dpi, facecolor="white")
         plt.close(fig)
     return {

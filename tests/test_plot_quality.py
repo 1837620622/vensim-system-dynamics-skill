@@ -625,6 +625,11 @@ def test_overview_png_lists_all_views_and_fills_canvas(tmp_path):
     ratios = ink_ratios(out)
     assert ratios["size"] == (report["width_px"], report["height_px"])
     assert ratios["area_ratio"] >= 0.75
+    # 指定 --size 时各视图裁到内容包围盒、共用同一比例尺与边距，像素严格且内容铺满画布
+    sized = tmp_path / "health_all_sized.png"
+    sized_report = render_preview(HEALTH_MODEL, sized, view_name="all", size="2160x3840")
+    assert (sized_report["width_px"], sized_report["height_px"]) == (2160, 3840)
+    assert ink_ratios(sized)["area_ratio"] >= 0.85
     # 单视图按名称导出，像素由 --size 严格决定
     single = tmp_path / "health_view.png"
     info = render_preview(HEALTH_MODEL, single, view_name="Delivery Model", size="4k")

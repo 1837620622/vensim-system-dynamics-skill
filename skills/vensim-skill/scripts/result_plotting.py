@@ -177,8 +177,16 @@ def font_settings(text, config=None):
     )
     cjk = next((name for name in cjk_candidates if name in upright), None)
     if cjk is None:
-        # 兜底：扫描已安装的常规字体，取第一个覆盖所需 CJK 字形的（兼容各发行版自带字体）
-        probe = next((ord(char) for char in text if ord(char) > 0x2E7F), None)
+        # 兜底：只在文本确实含中文字符时，扫描已安装的常规字体，取第一个覆盖该汉字的
+        # （兼容各发行版自带字体）；不拿非汉字字符探测，避免误选 GNU Unifont 这类覆盖全码位的字体。
+        probe = next(
+            (
+                ord(char)
+                for char in text
+                if 0x3400 <= ord(char) <= 0x9FFF or 0xF900 <= ord(char) <= 0xFAFF
+            ),
+            None,
+        )
         if probe is not None:
             for font in sorted(font_manager.fontManager.ttflist, key=lambda f: f.name):
                 if not regular(font):

@@ -3,7 +3,7 @@
 ## 2.7.4
 
 修复与官方文档核对出的问题
-- `result_plotting.font_settings` 的中文字体回退链补充 Linux 常见 CJK 字体（Noto Sans/Serif CJK JP/KR/TC、WenQuanYi Zen Hei/Micro Hei、Source Han Sans SC、STSong、FangSong、Droid Sans Fallback 等），列表未命中时再扫描已安装的常规字体中第一个覆盖所需汉字的字体。2.7.3 及以前在只有 Noto CJK KR/JP 或文泉驿的 Linux 上 `doctor` 报缺字、`graph` 等绘图命令直接失败。
+- `result_plotting.font_settings` 的中文字体回退链补充 Linux 常见 CJK 字体（Noto Sans/Serif CJK JP/KR/TC、WenQuanYi Zen Hei/Micro Hei、Source Han Sans SC、STSong、FangSong、Droid Sans Fallback 等），列表未命中时再扫描已安装的常规字体中第一个覆盖所需汉字的字体（只在文本含中文字符时触发）。2.7.3 及以前在只有 Noto CJK KR/JP 或文泉驿的 Linux 上 `doctor` 报缺字、`graph` 等绘图命令直接失败。
 - `vensim-script` 生成的 `run_all.cmd`：把官方 Supported Commands 里不存在的 `MENU>VGD|graphs.vgd` 改为官方命令 `SPECIAL>READCUSTOM|graphs.vgd`；载入模型后加 `SPECIAL>CLEARRUNS` 清除旧运行。
 - `vensim-script` 生成的 `graphs.vgd`：删去官方 Graph Tool Keywords 没有的 `:LABEL` 关键字，标签按官方写法写在 `:DATASET 运行名|标签`；情景名、标签、变量名含英文逗号时直接报错（官方 File Format：标签以逗号分隔）。
 - 按 Ventana 官方文档更正版本边界表述（`SKILL.md`、`RESULT_PLOTS.md`、`README.md`、`README.en.md`、`vensim_dss.py` 的说明与生成的 README.txt）：命令脚本（`.cmd`）只在 Vensim DSS 中执行（DSS Supplement 与官方论坛），不是“DSS 或 Pro”；`.cin` 变更文件官方标注 Not PLE or PLE Plus；独立 `.vgd` 图集的控制面板载入仅 PLE+ 以上。README.txt 的脚本运行步骤改为官方 Command Files 页面给出的方式（File > Open Model 打开 `.cmd`，文本编辑器 File > Run Command，或命令行参数启动 Vensim）。

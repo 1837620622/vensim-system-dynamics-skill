@@ -14,7 +14,7 @@ v2.11.0 独立复核（零不一致，无 P0/P1/P2）记录的 P3 小项清理�
 - `pytest -q`：**443 passed, 2 skipped, 2 warnings**，仅 `tests/test_fonts.py::test_export_warns_and_logs_missing_glyphs` 故意触发的 2 条缺字警告。
 
 ### 版本
-- 版本号升到 2.11.1：`pyproject.toml`、`scripts/version.py`、`SKILL.md`、中英 README 徽章、`tests/test_skill_distribution.py`；`tools/package_release.py --check` → `version 2.11.1 consistent`。
+- 版本号升到 2.11.1：`pyproject.toml`、`scripts/version.py`、`SKILL.md`、中英 README 徽章、`tests/test_skill_distribution.py`；`assets/fonts/README.md` 的打包产物名与统计同步为 v2.11.1（82 个成员、字体 deflate 后 13,733,951 字节、约 14.1 MB）；`tools/package_release.py --check` → `version 2.11.1 consistent`。
 
 ## 2.11.0（2027-01-02）
 

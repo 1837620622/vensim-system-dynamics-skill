@@ -2,7 +2,7 @@
 
 [![Validate skill](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml/badge.svg)](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml)
 [![Release](https://img.shields.io/github/v/release/1837620622/vensim-system-dynamics-skill)](https://github.com/1837620622/vensim-system-dynamics-skill/releases/latest)
-![Version](https://img.shields.io/badge/version-2.7.3-2f6f9f)
+![Version](https://img.shields.io/badge/version-2.7.4-2f6f9f)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)
 ![License](https://img.shields.io/badge/license-source--available%20%7C%20commercial%20paid-8a8a8a)
 
@@ -199,6 +199,7 @@ docs/                     development notes and README images
 - PySD cannot parse some older official examples or models with arrays.
 - Text widths and wrapping are estimates; Vensim has the final say on appearance.
 - Without Vensim installed you can deliver the MDL and the check report only, and must state that it was not verified in Vensim; native Vensim result graphs and Check Model / Units Check need a machine with Vensim.
+- The command script (`.cmd`) written by `vensim-script` runs only in Vensim DSS, and `.cin` changes files are not supported in PLE or PLE Plus (Ventana documentation); on those editions use `graph` / `plot-data` instead.
 
 ## Development
 

@@ -18,7 +18,8 @@
 
 情景沿用 ``experiment`` 的 JSON（``mode`` 为 ``scenarios``/``perturb``/``grid``，
 蒙特卡洛请在 Vensim 里用 Sensitivity 工具）。只写参数变更，不改模型文件。
-命令脚本只能在 Vensim DSS / Pro 中执行（PLE 不支持命令脚本）。
+命令脚本只在 Vensim DSS 中执行（官方 DSS Supplement 把 Command Scripts 列为 DSS 许可功能，
+官方论坛确认其他版本不支持）；.cin 变更文件官方标注 Not PLE or PLE Plus。
 """
 
 from __future__ import annotations
@@ -51,6 +52,14 @@ def _quote(name: str) -> str:
     return f'"{name}"' if re.search(r"[^\w\s$]", name) else name
 
 
+def _vgd_text(value: str, what: str) -> str:
+    """写进 .vgd 标题/标签的文本：先拒绝控制字符，再拒绝英文逗号（.vgd 标签以逗号分隔）。"""
+    value = _safe(value, what)
+    if "," in value:
+        raise ValueError(f"{what} 不能包含英文逗号（Vensim .vgd 标签以逗号分隔）: {value!r}")
+    return value
+
+
 def build_files(
     model: Path, spec: dict, variables: list[str], title_prefix: str = "", base_dir=None
 ):
@@ -77,7 +86,7 @@ def build_files(
     files = {}
     names = []
     for index, run in enumerate(runs, 1):
-        _safe(run["name"], "情景名")
+        _vgd_text(run["name"], "情景名")
         if run["name"].strip().lower() == "base":
             raise ValueError("情景名 base 留给基准运行，请换一个名字")
         lines = []
@@ -102,15 +111,22 @@ def build_files(
     graphs = []
     for index, variable in enumerate(variables, 1):
         name = _safe(canonical[canonical_name(variable)], "变量名")
+        if "," in name:
+            raise ValueError(f"变量名不能包含英文逗号（Vensim .vgd 的 :VAR 以逗号分隔）: {name!r}")
         unit = _safe(equations[name].unit or "", f"{name} 的单位")
         block = [
             f":GRAPH G{index:02d}",
-            f":TITLE {title_prefix}{name}",
+            f":TITLE {_vgd_text(title_prefix + name, '标题')}",
             ":X-AXIS Time",
             ":SCALE",
         ]
         for run_name, label in zip(run_names, labels, strict=True):
-            block += [f":VAR {_quote(name)}", f":DATASET {run_name}", f":LABEL {label}"]
+            # 官方 Graph Tool Keywords：变量标注写在 :VAR name|label，数据集标注写在 :DATASET run|label，
+            # 没有单独的 :LABEL 关键字。
+            block += [
+                f":VAR {_quote(name)}",
+                f":DATASET {_vgd_text(run_name, '运行名')}|{_vgd_text(label, '标签')}",
+            ]
             if unit:
                 block.append(f":UNITS {unit}")
         graphs.append("\n".join(block))
@@ -122,12 +138,13 @@ def build_files(
     except ValueError:
         # Windows 上模型和输出目录不在同一个盘符时无法写相对路径，退回绝对路径
         model_ref = str(model.resolve())
-    cmd = [f"SPECIAL>LOADMODEL|{_safe(model_ref, '模型路径')}"]
+    cmd = [f"SPECIAL>LOADMODEL|{_safe(model_ref, '模型路径')}", "SPECIAL>CLEARRUNS"]
     for cin, run_name in zip(cins, run_names, strict=True):
         if cin is not None:
             cmd.append(f"SIMULATE>READCIN|{cin}")
         cmd += [f"SIMULATE>RUNNAME|{run_name}", "MENU>RUN|O"]
-    cmd += ["MENU>VGD|graphs.vgd"]
+    # 官方 Supported Commands 里载入 .vgd 的命令是 SPECIAL>READCUSTOM（没有 MENU>VGD）
+    cmd += ["SPECIAL>READCUSTOM|graphs.vgd"]
     files["run_all.cmd"] = "\n".join(cmd) + "\n"
     mapping = "\n".join(f"  {run}: {label}" for run, label in zip(run_names, labels, strict=True))
     files["README.txt"] = README.format(model=model_ref, mapping=mapping, count=len(variables))
@@ -144,9 +161,12 @@ README = """在 Vensim DSS 中出原生结果图
 
 1. 保持本文件夹与模型的相对位置不变，脚本里的模型路径：{model}
    （相对本文件夹）。Vensim 找不到文件时，把 run_all.cmd 里的路径改成绝对路径。
-2. Vensim DSS 菜单 File > Run Command Script（不同版本也可能在 Tools 菜单下），
-   选择 run_all.cmd。脚本依次运行基准和各情景，再载入 graphs.vgd。
-3. 在控制面板 Graphs 页选择自定义图（从 G01 起共 {count} 张），Display 后可用
+2. 需要 Vensim DSS（命令脚本是 DSS 许可功能，PLE、PLE Plus、Professional 不支持）。
+   在 Vensim DSS 中：File > Open Model 打开 run_all.cmd，或在文本编辑器打开后
+   执行 File > Run Command；也可以把 run_all.cmd 作为启动参数传给 Vensim：
+   vensim "run_all.cmd"。脚本依次载入模型、清除旧运行、运行基准和各情景，
+   最后用 SPECIAL>READCUSTOM 把 graphs.vgd 载入到控制面板 Graphs 页。
+3. 打开控制面板 Graphs 页，选择自定义图（从 G01 起共 {count} 张），Display 后可用
    Copy/Save 导出图片；图上曲线编号和图例都是 Vensim 原生绘制。
 
 运行名与情景对应：
@@ -154,8 +174,8 @@ README = """在 Vensim DSS 中出原生结果图
 
 说明：
 - 每个情景的参数变更在 scenario_XX.cin 里，一行一个“常量 = 数值”，可手工改。
-- 命令脚本需要 Vensim DSS 或 Pro，PLE 版本不能执行；也可以在 Simulate 设置里
-  手工载入 .cin 文件逐个运行，运行名照上表填写。
+- .cin 变更文件在官方文档里标注 Not PLE or PLE Plus，在 PLE/PLE+ 中不能使用；
+  也不支持命令脚本，只能在界面上手工修改常量后仿真。
 - 文件默认用 UTF-8 编码；旧版 Vensim 在中文 Windows 上读不出中文变量名时，用
   --encoding gbk 重新生成。
 """

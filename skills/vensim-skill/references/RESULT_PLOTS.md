@@ -67,10 +67,12 @@ Python 画的图只是近似 Vensim 的样子。论文要求“Vensim 仿真结�
 | 文件 | 内容 |
 | --- | --- |
 | `scenario_XX.cin` | 每个情景的参数变更，一行一个 `常量 = 数值`；参数为空的情景当作基准，不生成文件 |
-| `graphs.vgd` | 自定义图，每个变量一张（G01、G02 …），叠加全部运行，带单位 |
-| `run_all.cmd` | 命令脚本：载入模型，逐个读入 `.cin`、设运行名并运行，最后载入 `graphs.vgd` |
+| `graphs.vgd` | 自定义图，每个变量一张（G01、G02 …），叠加全部运行，带单位；按官方 Graph Tool Keywords 用 `:VAR 变量` 和 `:DATASET 运行名\|标签` 标注，不用不存在的 `:LABEL` 关键字 |
+| `run_all.cmd` | 命令脚本：载入模型、`SPECIAL>CLEARRUNS`，逐个读入 `.cin`、设运行名并运行，最后用官方命令 `SPECIAL>READCUSTOM\|graphs.vgd` 载入图集 |
 | `README.txt` | 在 Vensim DSS 中的操作步骤和运行名对照 |
 
-文件使用 CRLF 换行，路径相对输出目录写出；默认 UTF-8 编码，旧版 Vensim 在中文 Windows 上读不出中文名时加 `--encoding gbk`。命令脚本需要 Vensim DSS 或 Pro，PLE 不能执行。
+文件使用 CRLF 换行，路径相对输出目录写出；默认 UTF-8 编码，旧版 Vensim 在中文 Windows 上读不出中文名时加 `--encoding gbk`。情景名、标签和变量名不能含英文逗号（`.vgd` 标签以逗号分隔，遇到直接报错）。
 
-未在原生 Vensim 中逐版本验证（本仓库的测试环境没有 Vensim）：命令 `SPECIAL>LOADMODEL`、`SIMULATE>READCIN`、`SIMULATE>RUNNAME`、`MENU>RUN|O`、`MENU>VGD` 和 `.vgd` 的 `:GRAPH`/`:VAR`/`:DATASET`/`:LABEL`/`:UNITS` 写法取自 Vensim 帮助文档，首次使用请在自己的 Vensim 版本里跑一遍，并核对每次运行之前上一情景的参数变更已经清除。
+版本边界（官方文档）：命令脚本（`.cmd`）只在 **Vensim DSS** 中执行（Ventana DSS Supplement 把 Command Scripts 列为 DSS 许可功能；官方论坛确认其他版本不支持）；`.cin` 变更文件在官方文档里标注 *Not PLE or PLE Plus*；单独的 `.vgd` 图集在 PLE/PLE+ 控制面板不提供 Graphset 载入（*Graphset Control (Not PLE or PLE Plus)*），但模型自带的 Custom Graph 可以在 PLE 的 Graphs 页显示。PLE 用户请直接用 `graph` / `plot-data` 出 Python 结果图。
+
+未在原生 Vensim 中逐版本验证（本仓库的测试环境没有 Vensim）：命令 `SPECIAL>LOADMODEL`、`SPECIAL>CLEARRUNS`、`SIMULATE>READCIN`、`SIMULATE>RUNNAME`、`MENU>RUN|O`、`SPECIAL>READCUSTOM` 和 `.vgd` 的 `:GRAPH`/`:TITLE`/`:X-AXIS`/`:SCALE`/`:VAR`/`:DATASET`/`:UNITS` 写法逐条取自 Vensim 帮助文档（Supported Commands、Command Use Summary、Graph Tool Keywords、File Format），首次使用请在自己的 Vensim 版本里跑一遍，并核对每次运行之前上一情景的参数变更已经清除。

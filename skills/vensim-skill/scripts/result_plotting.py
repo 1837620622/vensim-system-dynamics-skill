@@ -152,24 +152,43 @@ def font_settings(text, config=None):
 
     # TTC 字体只登记第一个字面，macOS 的 Songti.ttc 首个字面是粗体，跳过粗体字面
     upright = {font.name for font in font_manager.fontManager.ttflist if regular(font)}
-    cjk = next(
-        (
-            name
-            for name in (
-                "SimSun",
-                "Songti SC",
-                "Noto Serif CJK SC",
-                "Source Han Serif SC",
-                "Microsoft YaHei",
-                "PingFang SC",
-                "STHeiti",
-                "Noto Sans CJK SC",
-                "Arial Unicode MS",
-            )
-            if name in upright
-        ),
-        None,
+    cjk_candidates = (
+        "SimSun",
+        "Songti SC",
+        "Noto Serif CJK SC",
+        "Noto Serif CJK JP",
+        "Noto Serif CJK KR",
+        "Noto Serif CJK TC",
+        "Source Han Serif SC",
+        "STSong",
+        "FangSong",
+        "Microsoft YaHei",
+        "PingFang SC",
+        "STHeiti",
+        "Noto Sans CJK SC",
+        "Noto Sans CJK JP",
+        "Noto Sans CJK KR",
+        "Noto Sans CJK TC",
+        "Source Han Sans SC",
+        "WenQuanYi Zen Hei",
+        "WenQuanYi Micro Hei",
+        "Droid Sans Fallback",
+        "Arial Unicode MS",
     )
+    cjk = next((name for name in cjk_candidates if name in upright), None)
+    if cjk is None:
+        # 兜底：扫描已安装的常规字体，取第一个覆盖所需 CJK 字形的（兼容各发行版自带字体）
+        probe = next((ord(char) for char in text if ord(char) > 0x2E7F), None)
+        if probe is not None:
+            for font in sorted(font_manager.fontManager.ttflist, key=lambda f: f.name):
+                if not regular(font):
+                    continue
+                try:
+                    if probe in FT2Font(font.fname).get_charmap():
+                        cjk = font.name
+                        break
+                except (OSError, RuntimeError):
+                    continue
     latin = "Times New Roman" if "Times New Roman" in available else "DejaVu Serif"
     custom = (config or {}).get("font_family", [])
     missing_fonts = [name for name in custom if name not in available]

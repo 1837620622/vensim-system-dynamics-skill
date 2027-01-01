@@ -211,7 +211,7 @@ def test_vensim_script_normal_names_still_work():
     from vensim_dss import build_files
 
     files = build_files(REFERENCE / "teacup.mdl", _scenario_spec("高温"), ["Teacup Temperature"])
-    assert ":LABEL 高温" in files["graphs.vgd"]
+    assert ":DATASET 高温|高温" in files["graphs.vgd"]
     assert all("\x00" not in text for text in files.values())
 
 

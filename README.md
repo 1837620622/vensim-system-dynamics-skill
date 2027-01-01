@@ -2,7 +2,7 @@
 
 [![Validate skill](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml/badge.svg)](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml)
 [![Release](https://img.shields.io/github/v/release/1837620622/vensim-system-dynamics-skill)](https://github.com/1837620622/vensim-system-dynamics-skill/releases/latest)
-![Version](https://img.shields.io/badge/version-2.7.3-2f6f9f)
+![Version](https://img.shields.io/badge/version-2.7.4-2f6f9f)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)
 ![License](https://img.shields.io/badge/license-source--available%20%7C%20commercial%20paid-8a8a8a)
 
@@ -199,6 +199,7 @@ docs/                     开发说明与 README 图片
 - PySD 解析不了部分老版本官方示例和带数组的模型。
 - 字宽和折行是估算值，最终图面以 Vensim 为准。
 - 没有 Vensim 的环境只能交付 MDL 和检查报告，要写明“未在 Vensim 中核对”；Vensim 原生结果图和 Check Model / Units Check 需要在装有 Vensim 的机器上做。
+- `vensim-script` 生成的命令脚本（`.cmd`）只在 Vensim DSS 中执行，`.cin` 变更文件也不支持 PLE / PLE Plus（官方文档）；不支持的版本请用 `graph` / `plot-data` 出图。
 
 ## 开发
 

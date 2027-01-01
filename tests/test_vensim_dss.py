@@ -21,12 +21,15 @@ def test_writes_change_files_graphs_and_command_script(tmp_path):
     assert command_vensim_script(MODEL, SPEC, [], out) == 0
     cmd = (out / "run_all.cmd").read_text(encoding="utf-8").splitlines()
     assert cmd[0].startswith("SPECIAL>LOADMODEL|")
+    assert cmd[1] == "SPECIAL>CLEARRUNS"
     assert cmd.count("MENU>RUN|O") == 3  # 空参数情景即基准，不重复跑
     assert "SIMULATE>READCIN|scenario_02.cin" in cmd
-    assert cmd[-1] == "MENU>VGD|graphs.vgd"
+    assert cmd[-1] == "SPECIAL>READCUSTOM|graphs.vgd"
     assert (out / "scenario_02.cin").read_text(encoding="utf-8").strip() == "调整时间 = 2"
     vgd = (out / "graphs.vgd").read_text(encoding="utf-8")
     assert vgd.count(":GRAPH") == 2 and vgd.count(":DATASET") == 6
+    assert ":LABEL" not in vgd
+    assert ":DATASET 基准|基准" in vgd or ":DATASET base|基准" in vgd
     assert (out / "run_all.cmd").read_bytes().count(b"\r\n") == len(cmd)
 
 
@@ -61,3 +64,23 @@ def test_falls_back_to_absolute_model_path_across_drives(tmp_path, monkeypatch):
     assert command_vensim_script(MODEL, SPEC, [], out) == 0
     first = (out / "run_all.cmd").read_text(encoding="utf-8").splitlines()[0]
     assert first == f"SPECIAL>LOADMODEL|{Path(MODEL).resolve()}"
+
+
+def test_vgd_uses_official_keywords_and_rejects_commas(tmp_path):
+    import vensim_dss
+
+    spec = {
+        "mode": "scenarios",
+        "variables": ["库存"],
+        "scenarios": [
+            {"name": "基准", "params": {}},
+            {"name": "高温", "params": {"调整时间": 2}},
+        ],
+    }
+    files = vensim_dss.build_files(MODEL, spec, ["库存"])
+    assert ":LABEL" not in files["graphs.vgd"]
+    assert ":DATASET 高温|高温" in files["graphs.vgd"]
+    assert files["run_all.cmd"].splitlines()[-1] == "SPECIAL>READCUSTOM|graphs.vgd"
+    bad = {**spec, "scenarios": [{"name": "高温,干燥", "params": {"调整时间": 2}}]}
+    with pytest.raises(ValueError, match="逗号"):
+        vensim_dss.build_files(MODEL, bad, ["库存"])

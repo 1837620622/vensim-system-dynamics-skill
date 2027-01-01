@@ -384,7 +384,12 @@ class WindowsDriver(BaseDriver):
             if text_clean == wanted_clean:
                 exact.append((int(hwnd), class_name))
                 return False
-            if text_clean and (wanted_clean in text_clean or text_clean in wanted_clean):
+            # 包含匹配只用于较长标签（≥4 字符），避免 "No" 误命中 "Check Now"/"Open" 之类的按钮
+            if (
+                len(wanted_clean) >= 4
+                and text_clean
+                and (wanted_clean in text_clean or text_clean in wanted_clean)
+            ):
                 partial.append((int(hwnd), class_name))
             return True
 

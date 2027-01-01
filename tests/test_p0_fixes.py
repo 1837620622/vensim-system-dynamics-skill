@@ -193,6 +193,23 @@ def test_click_matches_only_button_class_not_static_text():
     assert clicks == [("SendMessageW", 12, 0x00F5)]  # 发给真 Button，不是 Static 11
 
 
+def test_short_button_labels_do_not_partially_match_other_buttons():
+    children = {
+        11: ("Static", "Message from Vensim"),
+        12: ("Button", "Check Now"),
+        13: ("Button", "Open"),
+    }
+    fake = FakeUser32(children=children)
+    driver = _bare_driver(fake)
+    # "No" 不得命中 "Check Now" / "Open"；只有真正文字为 No 的按钮才匹配
+    assert driver._find_child_button(500, "No") is None
+    assert driver._find_child_button(500, "Close") is None
+    fake.children[14] = ("Button", "&No")
+    assert driver._find_child_button(500, "No") == (14, "Button")
+    # 较长标签仍允许包含匹配（如 "Check Now" 匹配 "Check Now"）
+    assert driver._find_child_button(500, "Check Now") == (12, "Button")
+
+
 def test_find_window_skips_splash_and_temporary_window():
     fake = FakeUser32()
     driver = _bare_driver(fake)
@@ -241,11 +258,13 @@ class Scripted(vensim_driver.BaseDriver):
         message_texts=None,
         write_vdfx=True,
         model_path=None,
+        missing_buttons=(),
     ):
         self.calls = []
         self.window = 100
         self.dialog = 200
         self.same_image = same_image
+        self.missing_buttons = set(missing_buttons)
         self.message_texts = (
             list(message_texts) if message_texts is not None else ["Model is OK.", "Units are OK"]
         )
@@ -279,6 +298,8 @@ class Scripted(vensim_driver.BaseDriver):
 
     def dismiss_dialog(self, button_label, window_pattern=None, timeout=10.0):
         self.calls.append(("dismiss_dialog", button_label, window_pattern, timeout))
+        if button_label in self.missing_buttons:
+            return None
         return {"hwnd": self.dialog, "title": "模拟对话框", "button": button_label}
 
     def wait_message_dialog(self, timeout=8.0):
@@ -505,3 +526,45 @@ def contextlib_redirect(stream):
     import contextlib
 
     return contextlib.redirect_stdout(stream)
+
+
+def test_selftest_continues_when_optional_autosave_dialog_is_absent(tmp_path):
+    """干净模型目录没有 *.3vmfx 提示时，Step 04 optional dismiss 是 no-op，不得因重复截图拦截。"""
+    pytest.importorskip("PIL")
+    procedure = vensim_manual.selftest_procedure()
+    model = _model_copy(tmp_path)
+    procedure_path = tmp_path / "selftest.json"
+    procedure_path.write_text(
+        json.dumps(procedure, ensure_ascii=False, default=list), encoding="utf-8"
+    )
+    loader = vensim_manual.load_procedure
+    # selftest_procedure() 已含规范化后的步骤，直接复用；用原样数据写盘再经 load 验证
+    data = {
+        key: procedure[key]
+        for key in ("schema", "title", "subtitle", "description", "author", "model")
+    }
+    data["steps"] = [{k: v for k, v in step.items() if k != "index"} for step in procedure["steps"]]
+    procedure_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    loaded = loader(procedure_path)
+    driver = Scripted(missing_buttons={"No"}, write_vdfx=True)
+    report = vensim_manual.run_procedure(
+        loaded,
+        procedure_path,
+        tmp_path / "selftest_out",
+        driver,
+        model_path=model,
+        edition="ple",
+        exe="C:/Vensim/venPLE64.exe",
+        log=lambda *_: None,
+    )
+    assert report["ok"] is True, report.get("error")
+    manual = json.loads((tmp_path / "selftest_out/manual.json").read_text(encoding="utf-8"))
+    steps = {step["id"]: step for step in manual["steps"]}
+    assert steps["dismiss_updates"]["status"] == "ok"
+    assert "跳过" in steps["dismiss_updates"]["action_text"]
+    assert steps["dismiss_updates"]["screenshot"] is None
+    assert steps["dismiss_autosave"]["status"] == "ok"
+    assert steps["dismiss_autosave"]["screenshot"] is None
+    assert steps["dismiss_about"]["screenshot"] is not None
+    assert report["result_file"].endswith("current.vdfx")
+    assert all(step["status"] == "ok" for step in manual["steps"])

@@ -3,6 +3,10 @@
 ## 2.9.0
 
 ### 真机实跑缺陷修复（P0/P1）、多视图与影子默认、4K 默认（2027-01-01 复核补充）
+Wine 真机复测补充（8f073d7 后）：
+- Step 04 误报修复：`_find_child_button` 的包含匹配只用于 ≥4 字符的标签，`No`/`OK` 等短标签只做精确匹配，避免把主窗口工具栏的 `Check Now`/`Open` 之类按钮误当成启动对话框的 `No`；可选 `dismiss` 没找到对话框时记 skipped、不截图，也就不触发相邻截图 SHA 相同检查（新增单测：干净目录无 `*.3vmfx` 提示时 selftest 继续跑完全部步骤并生成 `current.vdfx`）。
+- `RESULT_PLOTS.md` 增加异量纲相位图等比例提示（固定 4K 画布会扩展较窄轴范围；需要紧凑坐标轴时可不传 `--size` 让画布按数据长宽比收紧，或显式给 `--xlim/--ylim`）。
+
 
 真实 Vensim PLE 11.1.0（Wine 11.23 + Xvfb）实跑抓出的缺陷全部修复：
 - **exe 检测**：`_find_exe_in_dir` 增加 `ven*.exe`/`Ven*.exe`（命中真实 `venPLE64.exe`）；`_windows_registry_entries` 真正读 `DisplayIcon`；`--vensim-exe` 单独给出或不在检测列表时构造 explicit 候选（读版本资源与文件名判版本），不再与 note 自相矛盾，判不出时明确要求同时给 `--edition`；`version.dll` 的逗号版本 `11,1,0,0` 规范成 `11.1.0.0`（新增 `normalize_version_text`）；vrf 解析仍作辅助登记信息。

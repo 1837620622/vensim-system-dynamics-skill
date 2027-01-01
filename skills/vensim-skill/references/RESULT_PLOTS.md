@@ -123,3 +123,5 @@ Python 画的图只是近似 Vensim 的样子。论文要求“Vensim 仿真结�
 版本边界（官方文档）：命令脚本（`.cmd`）只在 **Vensim DSS** 中执行（Ventana DSS Supplement 把 Command Scripts 列为 DSS 许可功能；官方论坛确认其他版本不支持）；`.cin` 变更文件在官方文档里标注 *Not PLE or PLE Plus*；单独的 `.vgd` 图集在 PLE/PLE+ 控制面板不提供 Graphset 载入（*Graphset Control (Not PLE or PLE Plus)*），但模型自带的 Custom Graph 可以在 PLE 的 Graphs 页显示。PLE 用户请直接用 `graph` / `plot-data` 出 Python 结果图。
 
 未在原生 Vensim 中逐版本验证（本仓库的测试环境没有 Vensim）：命令 `SPECIAL>LOADMODEL`、`SPECIAL>CLEARRUNS`、`SIMULATE>READCIN`、`SIMULATE>RUNNAME`、`MENU>RUN|O`、`SPECIAL>READCUSTOM` 和 `.vgd` 的 `:GRAPH`/`:TITLE`/`:X-AXIS`/`:SCALE`/`:VAR`/`:DATASET`/`:UNITS` 写法逐条取自 Vensim 帮助文档（Supported Commands、Command Use Summary、Graph Tool Keywords、File Format），首次使用请在自己的 Vensim 版本里跑一遍，并核对每次运行之前上一情景的参数变更已经清除。
+
+> 相位图等比例提示：`--plot-style phase` 默认两轴严格等比例（商品图/审稿惯例）。两轴量纲不同时（例如 `件` 对 `件/Month`，或数值范围相差几十倍），固定 4K 画布下会把较窄轴的范围扩展铺满，坐标轴可能显得很宽（如 `-60..125`）。此时可：不传 `--size` 让画布按数据长宽比收紧，或显式给 `--xlim/--ylim` 贴近数据范围；确需两轴非等比例时请用折线图（`--plot-style lines`）或自行组合 `plot-data --plot-style lines` 与自定义 `--ylabel/--xlabel`。

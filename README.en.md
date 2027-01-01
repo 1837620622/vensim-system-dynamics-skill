@@ -1,16 +1,53 @@
 # Vensim System Dynamics Skill
 
+[![Validate skill](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml/badge.svg)](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml)
+[![Release](https://img.shields.io/github/v/release/1837620622/vensim-system-dynamics-skill)](https://github.com/1837620622/vensim-system-dynamics-skill/releases/latest)
 ![Version](https://img.shields.io/badge/version-2.7.3-2f6f9f)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)
 ![License](https://img.shields.io/badge/license-source--available%20%7C%20commercial%20paid-8a8a8a)
 
 [简体中文](README.md) · English
 
-A Vensim system dynamics skill for AI coding agents (Claude Code, Codex, Cursor, Copilot and others). It reads and writes `.mdl` files that open in Vensim: it builds stock-and-flow diagrams from JSON, tidies models that someone else left messy, checks arrow polarity and feedback loops, runs reproducible simulations, scenarios, sensitivity analysis, calibration and policy search, and draws publication-ready result plots in Python.
+A Vensim system dynamics skill for AI coding agents (Claude Code, Codex, Cursor, Copilot and others). It reads and writes `.mdl` files that open in Vensim: builds stock-and-flow diagrams from JSON, tidies models someone else left messy, checks arrow polarity and feedback loops, runs reproducible simulations, scenarios, sensitivity analysis, calibration and policy search, and draws publication-ready result plots in Python.
 
 The layout rules come from the Vensim documentation, Sterman's diagramming advice and statistics over 256 public MDL files. They live in code and are applied by commands rather than improvised by the language model, so every model that calls the skill draws by the same rules.
 
 > Not affiliated with Ventana Systems. Open the result in Vensim and export the final diagram from there.
+
+## What problem it solves
+
+An `.mdl` someone else sends you usually arrives as a mess: labels on top of each other, crossing information links, arrows too short to read. The `+`/`-` on each link and the `R`/`B` on each loop have to be derived from the equations one by one, and a single miss misstates a whole feedback chain. Comparing scenarios means hand-editing parameters in the GUI and re-running, with no record of what was changed. Past a few dozen variables, tidying the layout alone takes half a day.
+
+This skill turns those jobs into commands:
+
+- Layout follows fixed rules with sources: stock box size, arc bow, row spacing, bypass branches and R/B marker positions. `layout` defaults to `auto`: a clean original is left alone, one or two clashes move only those variables.
+- Polarity comes from the equations (sign of the partial derivative); what the equations cannot give is settled by numeric partial derivatives along the base run, and anything still undecidable is listed for the modeller with the reason. Every unsigned arrow is named.
+- Every simulation writes a `.run.json` with the model hash and all settings; plotting checks it and refuses stale data once the model has changed.
+- Structure diagrams and result plots are kept apart: structure diagrams are rendered from the MDL by `preview` with estimated text widths and Vensim has the final say; result plots are drawn by Python in one style at 300 dpi PNG (PDF and SVG optional).
+
+Read this before starting:
+
+- The skill never edits the equation section: layout changes sketch coordinates and link shapes only, equations stay byte-identical. The one structural change is a shadow variable that `natural` adds where the graph is non-planar, listed in the report.
+- Passing the geometry checks (`visual --strict`, `check --strict`) only means the layout geometry and Vensim's opening notices are clean. Whether the model was checked inside Vensim is reported separately; a check that was not run is never written as passed.
+- The built-in engine covers common scalar functions only — use PySD or Vensim for arrays, macros and external data. Agreement between the two Python backends does not prove agreement with Vensim.
+
+## Workflow
+
+```mermaid
+flowchart TB
+    Q["Task: build an inventory model / tidy a messy .mdl and verify its loops"] --> I["Read the model or material<br/>doctor · inspect · audit · check"]
+    I --> B["New model: build / cld<br/>model JSON → .mdl: stocks, flows, equations<br/>natural layout + polarity + R/B in one pass"]
+    I --> L["Existing model: layout<br/>auto by default: clean stays, a few clashes move a few variables, widespread problems rebuild"]
+    B --> V["visual --strict checks geometry<br/>zero crossings · no text clashes · no overlaps · no short arrows<br/>check --strict checks Vensim opening notices"]
+    L --> V
+    V -->|Items failing| F["Fix by object ID from the report<br/>fix --apply-polarity · --units-map · --mark-supplementary"]
+    F --> V
+    V -->|Passes| S["simulate · experiment · convergence · crosscheck<br/>built-in Euler · PySD comparison · dt convergence"]
+    S --> G["graph / compare / plot-data<br/>300 dpi PNG (optional PDF, SVG), checked against .run.json<br/>or vensim-script for native Vensim DSS graphs"]
+    G --> D["Deliver .mdl · CSV · .run.json · plots · check report<br/>open in Vensim to verify and export the structure diagram"]
+```
+
+Every step is a `./skill.sh` subcommand (Windows: `skill.cmd`). `build` and `cld` exit with code 1 when any arrow lacks a sign, the same as `check --strict`.
 
 ## What it looks like
 
@@ -46,22 +83,6 @@ No title by default, a thin frame with inward ticks and no grid; curves differ b
 
 Diagrams on this page are rendered from the MDL by the `preview` command; text widths are estimated and differ slightly from Vensim.
 
-## Features
-
-| Step | Commands | What it does |
-| --- | --- | --- |
-| Build | `build` `fix` | Generates an MDL from a JSON spec of stocks, flows, equations and units, then lays it out and checks polarity, signing every information link `+/-` (constant and stock-initial links included) and listing pasteable `links` entries for any it cannot derive; draws R/B loop markers for the declared loops it can verify, or suggests pasteable loop entries when none are declared; splits views by subsystem with automatic shadow variables; `fix` fills units, drops broken arrows and marks unused outputs as Supplementary on explicit options, and `fix --apply-polarity` writes derivable `+/-` signs onto unsigned arrows of an existing model; `build` and `cld` exit with code 1 when any arrow lacks a sign (`--allow-unsigned` for drafts) |
-| Causal loop diagrams | `cld` | From the same model JSON, one causal loop diagram per subsystem plus an overall one: plain-text variables, `+/-` links, R/B markers on verified loops, laid out like `build` |
-| Check | `inspect` `audit` `check` `units` | Sketch objects, broken references, undefined variables, initialisation loops, missing units; `check --strict` also requires no Vensim USE FLAG (variables nothing uses) and a polarity sign on every information link, failing on any unsigned one |
-| Layout | `layout` `visual` `preview` | Four modes (below); `visual --strict` checks crossings, text overlap, too-short arrows and the `<Time>` slot; `preview` writes a sketch as HTML with estimated text widths, for locating problems only |
-| Feedback | `feedback` | Signs of partial derivatives from the equations, checked against arrow `+/-` and declared R/B loops; unsigned arrows get a suggested sign with its source (equation or numeric) |
-| Simulate | `simulate` `crosscheck` `convergence` | Built-in Euler engine; point-by-point comparison with PySD; dt, dt/2, dt/4 convergence |
-| Experiments | `experiment` | Named scenarios, one-at-a-time perturbation, grid, Monte Carlo |
-| Calibration and policy | `calibrate` `optimize` | SciPy differential evolution with bounds, constraints and a simulation budget |
-| Plots | `graph` `compare` `plot-data` `vensim-script` | PNG at 300 dpi in Vensim DSS style plus optional PDF and SVG; `vensim-script` writes native Vensim graph and run scripts; a manifest records data hashes and every setting |
-
-Every run writes a `.run.json` with the model hash, backend version, integration method and time settings. Plotting checks it and refuses to plot stale data from a model that has since changed.
-
 ## Install
 
 Python 3.10+. Building, layout, checks and the built-in engine use only the standard library.
@@ -82,7 +103,7 @@ cd vensim-system-dynamics-skill/skills/vensim-skill
 ./skill.sh doctor          # Windows: skill.cmd doctor
 ```
 
-`doctor` reports the interpreter, optional packages, a local Vensim install and plot fonts. Optional extras:
+`doctor` reports the interpreter, optional packages, a local Vensim install and plot fonts. Optional extras (run from `skills/vensim-skill`):
 
 | Feature | Install |
 | --- | --- |
@@ -111,9 +132,23 @@ Once installed, describe the task to your agent, e.g. "build an inventory model 
 ./skill.sh check old_layout.mdl --strict
 ```
 
-`./skill.sh --version` prints the version. Environment variables: `VENSIM_SKILL_WORKERS` sets the number of parallel layout processes; `VENSIM_SKILL_LAYOUT_SECONDS` caps layout time per view (default 180 s, 0 for no limit) and returns the best layout found so far.
+Commands refuse to overwrite existing outputs; use a new name when re-running. `./skill.sh --version` prints the version and `./skill.sh --help` lists every command. Environment variables: `VENSIM_SKILL_WORKERS` sets the number of parallel layout processes; `VENSIM_SKILL_LAYOUT_SECONDS` caps layout time per view (default 180 s, 0 for no limit) and returns the best layout found so far.
 
-Commands refuse to overwrite existing outputs; use a new name when re-running.
+## Commands and features
+
+| Step | Commands | What it does |
+| --- | --- | --- |
+| Build | `build` `fix` | Generates an MDL from a JSON spec of stocks, flows, equations and units, then lays it out and checks polarity, signing every information link `+/-` (constant and stock-initial links included) and listing pasteable `links` entries for any it cannot derive; draws R/B loop markers for the declared loops it can verify, or suggests pasteable loop entries when none are declared; splits views by subsystem with automatic shadow variables; `fix` fills units, drops broken arrows and marks unused outputs as Supplementary on explicit options, and `fix --apply-polarity` writes derivable `+/-` signs onto unsigned arrows of an existing model; `build` and `cld` exit with code 1 when any arrow lacks a sign (`--allow-unsigned` for drafts) |
+| Causal loop diagrams | `cld` | From the same model JSON, one causal loop diagram per subsystem plus an overall one: plain-text variables, `+/-` links, R/B markers on verified loops, laid out like `build` |
+| Check | `inspect` `audit` `check` `units` | Sketch objects, broken references, undefined variables, initialisation loops, missing units; `check --strict` also requires no Vensim USE FLAG (variables nothing uses) and a polarity sign on every information link, failing on any unsigned one |
+| Layout | `layout` `visual` `preview` | Four modes (below); `visual --strict` checks crossings, text overlap, too-short arrows and the `<Time>` slot; `preview` writes a sketch as HTML with estimated text widths, for locating problems only |
+| Feedback | `feedback` | Signs of partial derivatives from the equations, checked against arrow `+/-` and declared R/B loops; unsigned arrows get a suggested sign with its source (equation or numeric) |
+| Simulate | `simulate` `crosscheck` `convergence` | Built-in Euler engine; point-by-point comparison with PySD; dt, dt/2, dt/4 convergence |
+| Experiments | `experiment` | Named scenarios, one-at-a-time perturbation, grid, Monte Carlo |
+| Calibration and policy | `calibrate` `optimize` | SciPy differential evolution with bounds, constraints and a simulation budget |
+| Plots | `graph` `compare` `plot-data` `vensim-script` | PNG at 300 dpi in Vensim DSS style plus optional PDF and SVG; `vensim-script` writes native Vensim graph and run scripts; a manifest records data hashes and every setting |
+
+Every run writes a `.run.json` with the model hash, backend version, integration method and time settings. Plotting checks it and refuses to plot stale data from a model that has since changed.
 
 ## Layout rules
 
@@ -157,6 +192,14 @@ tests/                    regression tests
 docs/                     development notes and README images
 ```
 
+## Known limits
+
+- The built-in engine covers common scalar functions; use PySD or Vensim for arrays, macros and external data.
+- Agreement between the two Python backends does not prove agreement with Vensim.
+- PySD cannot parse some older official examples or models with arrays.
+- Text widths and wrapping are estimates; Vensim has the final say on appearance.
+- Without Vensim installed you can deliver the MDL and the check report only, and must state that it was not verified in Vensim; native Vensim result graphs and Check Model / Units Check need a machine with Vensim.
+
 ## Development
 
 ```bash
@@ -167,13 +210,6 @@ python -m bandit -r skills/vensim-skill/scripts -q
 ```
 
 The CI configuration covers Ubuntu, macOS and Windows with Python 3.10–3.12; locally on macOS the full suite passes on Python 3.12 with PySD, matplotlib and SciPy installed, and the core suite (no optional packages) passes on 3.10 and 3.14. See [DEVELOPMENT.md](docs/DEVELOPMENT.md). Sources and known limits are listed in [REFERENCES.md](skills/vensim-skill/references/REFERENCES.md).
-
-## Known limits
-
-- The built-in engine covers common scalar functions; use PySD or Vensim for arrays, macros and external data.
-- Agreement between the two Python backends does not prove agreement with Vensim.
-- PySD cannot parse some older official examples or models with arrays.
-- Text widths and wrapping are estimates; Vensim has the final say on appearance.
 
 ## Author and licence
 

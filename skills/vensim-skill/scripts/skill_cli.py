@@ -141,11 +141,21 @@ def doctor_report():
             packages[name] = None
     fonts = {"status": "未安装 matplotlib，跳过字体检查"}
     if packages["matplotlib"]:
-        from result_plotting import font_settings
+        import font_support
 
+        probe = "中文变量存量流率时间−–±%0123456789"
         try:
-            families = font_settings("中文变量存量流率时间−–±%0123456789")["font.family"]
-            fonts = {"status": "ok", "families": families}
+            families, missing, info = font_support.resolve_font_families(probe)
+            fonts = {
+                "status": "ok" if not missing else "缺字",
+                "families": families,
+                "font_source": info["font_source"],
+                "bundled_font": info["bundled_font"],
+                "fallback_chain": info["fallback_chain"],
+                "missing_chars": missing,
+            }
+            if info["bundled_font"]:
+                fonts["bundled_font_bytes"] = font_support.BUNDLED_FONT_FILE.stat().st_size
         except (RuntimeError, ValueError) as exc:
             fonts = {"status": "缺字", "detail": str(exc)}
     return {

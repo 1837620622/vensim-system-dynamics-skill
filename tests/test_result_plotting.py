@@ -108,9 +108,10 @@ def test_style_configuration_is_overridable_and_checked(tmp_path):
 
 def test_font_checks_actual_glyphs_instead_of_only_font_name():
     pytest.importorskip("matplotlib")
-    assert font_settings("Stock Time 0123456789")["font.family"]
-    with pytest.raises(RuntimeError, match="字形"):
-        font_settings("unassigned \U0010ffff")
+    assert font_settings("Stock Time 0123456789")["font.family"][0] == "Source Han Sans SC"
+    # 缺字不再静默画方框：明确列出缺的字符并报警（见 tests/test_fonts.py 的逐字符回归）
+    with pytest.warns(UserWarning, match="缺少以下字形"):
+        assert font_settings("unassigned \U0010ffff")["font.family"]
     with pytest.raises(ValueError, match="未安装"):
         font_settings("Stock", {"font_family": ["Missing Font For Vensim Regression"]})
 

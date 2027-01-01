@@ -7,6 +7,7 @@ import math
 from html import escape
 from pathlib import Path
 
+import font_support
 from mdl_document import atomic_write, separate_output
 from sketch_geometry import (
     LINE_HEIGHT,
@@ -90,7 +91,7 @@ def view_svg(view, lines, show_ids=False):
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{xmin - 40:g} {ymin - 40:g} {width:g} {height:g}" role="img" aria-label="{escape(view.name, quote=True)}">',
         '<defs><marker id="head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="context-stroke"/></marker>'
         '<marker id="pipehead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#222"/></marker></defs>',
-        '<style>text{font-family:Arial,"PingFang SC","Microsoft YaHei",sans-serif;fill:#161616} .id{font-size:9px;fill:#777} .time{font-size:10px;fill:#8a8a8a}</style>',
+        '<style>text{font-family:"Source Han Sans SC","Noto Sans CJK SC","PingFang SC","Microsoft YaHei","SimHei",sans-serif;fill:#161616} .id{font-size:9px;fill:#777} .time{font-size:10px;fill:#8a8a8a}</style>',
     ]
     # ---- 管道：双线，只在下游端画箭头头部 ----
     for arrow in view.arrows:
@@ -241,7 +242,7 @@ def render_view_png(view, lines, output, size=None, dpi=150, show_ids=False):
         raise RuntimeError(
             "导出 PNG 预览需要可选依赖 matplotlib（requirements/plots.txt）"
         ) from exc
-    from result_plotting import SIZE_MIN_SIDE, font_settings, parse_size
+    from result_plotting import SIZE_MIN_SIDE, parse_size
 
     pixel_size = parse_size(size)
     if isinstance(dpi, bool) or not isinstance(dpi, int) or not 72 <= dpi <= 1200:
@@ -309,7 +310,11 @@ def render_view_png(view, lines, output, size=None, dpi=150, show_ids=False):
             spot = _polarity_spot(path, label_boxes, pipes=pipe_segments)
             polarity_marks[arrow.obj_id] = (chr(polarity), spot)
             corpus.append(chr(polarity))
-    fonts = font_settings("".join(corpus), None)
+    fonts, font_info = font_support.resolve_plot_fonts("".join(corpus), None)
+    if font_info["missing_chars"]:
+        font_info["warning"] = font_support.warn_missing_glyphs(
+            font_info["missing_chars"], "草图 PNG 导出"
+        )
 
     # 加 0.01px 避免浮点截断少一像素
     with plt.rc_context(fonts):
@@ -492,6 +497,8 @@ def render_view_png(view, lines, output, size=None, dpi=150, show_ids=False):
         "width_px": pixel_size[0],
         "height_px": pixel_size[1],
         "dpi": dpi,
+        "resolved_font_families": fonts["font.family"],
+        "glyph_coverage": font_info,
     }
 
 
@@ -509,7 +516,7 @@ def render_overview_png(views, lines, output, size=None, dpi=150):
         ) from exc
     import tempfile
 
-    from result_plotting import SIZE_MIN_SIDE, font_settings, parse_size
+    from result_plotting import SIZE_MIN_SIDE, parse_size
 
     pixel_size = parse_size(size)
     if isinstance(dpi, bool) or not isinstance(dpi, int) or not 72 <= dpi <= 1200:
@@ -539,7 +546,11 @@ def render_overview_png(views, lines, output, size=None, dpi=150):
     content_h = height_px - 2 * margin
     scale = min(content_w / base_width, content_h / max(1, natural_height - 2 * margin))
     panel_by_name = {name: data for name, data, _, _ in panels}
-    fonts = font_settings("".join(names) + "0123456789/", None)
+    fonts, font_info = font_support.resolve_plot_fonts("".join(names) + "0123456789/", None)
+    if font_info["missing_chars"]:
+        font_info["warning"] = font_support.warn_missing_glyphs(
+            font_info["missing_chars"], "草图 PNG 总览导出"
+        )
     with plt.rc_context(fonts):
         fig = plt.figure(figsize=((width_px + 0.01) / dpi, (height_px + 0.01) / dpi), dpi=dpi)
         fig.patch.set_facecolor("white")
@@ -576,6 +587,8 @@ def render_overview_png(views, lines, output, size=None, dpi=150):
         "height_px": height_px,
         "dpi": dpi,
         "views": names,
+        "resolved_font_families": fonts["font.family"],
+        "glyph_coverage": font_info,
     }
 
 
@@ -640,11 +653,23 @@ def render_preview(
                 sections.append(svg)
             sections.append("</section>")
         result = (
-            '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Vensim sketch review</title><style>body{margin:24px;color:#222;background:white;font:14px Arial,sans-serif}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:32px}h1{font-size:20px}h2{font-size:15px;margin-top:28px}p{font-size:12px;color:#666}svg{width:100%;border-top:1px solid #ddd}footer{margin-top:24px;font-size:12px;color:#555}</style><main>'
+            '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Vensim sketch review</title><style>body{margin:24px;color:#222;background:white;font:14px "Source Han Sans SC","Noto Sans CJK SC","PingFang SC","Microsoft YaHei","SimHei",Arial,sans-serif}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:32px}h1{font-size:20px}h2{font-size:15px;margin-top:28px}p{font-size:12px;color:#666}svg{width:100%;border-top:1px solid #ddd}footer{margin-top:24px;font-size:12px;color:#555}</style><main>'
             + "".join(sections)
             + "</main><footer>Geometry preview only. Check fonts and shapes in Vensim.</footer></html>"
         )
     else:
         raise ValueError("预览输出必须是 .html、.svg 或 .png")
+    texts = []
+    for lines, views in documents:
+        texts.extend(font_support.sketch_texts(lines, views))
+    _families, _missing, glyph_info = font_support.resolve_font_families("".join(texts))
+    glyph_info = {
+        **glyph_info,
+        "checked_chars": len({char for char in "".join(texts) if not char.isspace()}),
+    }
+    if glyph_info["missing_chars"]:
+        glyph_info["warning"] = font_support.warn_missing_glyphs(
+            glyph_info["missing_chars"], "草图预览导出"
+        )
     atomic_write(output, result.encode("utf-8"))
-    return {"preview": str(output)}
+    return {"preview": str(output), "glyph_coverage": glyph_info}

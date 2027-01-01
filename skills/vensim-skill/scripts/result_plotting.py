@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
+import font_support
 from mdl_document import atomic_write, preflight_outputs
 
 FORMATS = {"png", "pdf", "svg"}
@@ -275,6 +276,59 @@ def effective_font_points(config, width_inches=None):
     }
 
 
+def typography_spec(config, pixel_size=None, dpi=300, theme="default", style="lines"):
+    """三种风格 × 三种尺寸预设共用的排版规范（字号、字重、行距、边距、中西文混排）。
+
+    数值与 result_plotting 实际渲染一致：字号随画布宽度缩放（scale = 宽 / 6.3 in），
+    所有文字只用内置思源黑体的 Regular 字重（中西文同字体、同一基线），标题用 +1 pt
+    而不是粗体区分（避免再内置 16.9 MB 的 Bold 字重）。
+    """
+    pixel_size = parse_size(pixel_size)
+    render, scale = _render_config(config, dpi, pixel_size)
+    base = render["font_size"]
+    legend = render["legend_font_size"]
+    return {
+        "theme": theme,
+        "style": style,
+        "family": "Source Han Sans SC（内置 Regular，SIL OFL 1.1）→ 平台 CJK 回退链",
+        "scale": round(scale, 4),
+        "weights": {
+            "title": "regular",
+            "axis_title": "regular",
+            "tick": "regular",
+            "legend": "regular",
+            "curve_label": "regular",
+            "panel_label": "regular",
+            "annotation": "regular",
+        },
+        "sizes_pt": {
+            "title": round(base + 1, 3),
+            "axis_title": round(base, 3),
+            "tick": round(base * 0.9, 3),
+            "legend": round(legend, 3),
+            "curve_label": round(legend, 3),
+            "panel_label": round(base * 0.95, 3),
+            "annotation": round(max(7.0, 7.2 * scale), 3),
+        },
+        "line_spacing": 1.25,
+        "margins": {
+            "tight_layout_pad_in": 0.4,
+            "tick_pad_pt": round(4 * scale, 3),
+            "tick_length_pt": round(3.5 * scale, 3),
+            "spine_width_pt": round(0.8 * scale, 3),
+            "legend_handlelength": 2.8,
+            "legend_axes_gap_px": 6,
+        },
+        "mixed_text": {
+            "latin_font": "Source Han Sans SC（自带拉丁字形）",
+            "cjk_font": "Source Han Sans SC",
+            "baseline": "同一字体、同一基线，不混用 Times/DejaVu",
+            "minus_sign": "ASCII hyphen（axes.unicode_minus=False）",
+        },
+        "effective_font_points": effective_font_points(render),
+    }
+
+
 def output_paths(output, variables, formats=None, combined=False):
     output = Path(output)
     extension = output.suffix.lower().lstrip(".")
@@ -333,89 +387,8 @@ def validate_results(results, variables):
 
 
 def font_settings(text, config=None):
-    """选择西文 + 中文字体组合，并逐字检查实际字形，缺字时报错。"""
-    from matplotlib import font_manager
-    from matplotlib.ft2font import FT2Font
-
-    available = {font.name for font in font_manager.fontManager.ttflist}
-
-    def regular(font):
-        weight = font.weight if isinstance(font.weight, int) else 400
-        return weight <= 500 and font.style == "normal"
-
-    # TTC 字体只登记第一个字面，macOS 的 Songti.ttc 首个字面是粗体，跳过粗体字面
-    upright = {font.name for font in font_manager.fontManager.ttflist if regular(font)}
-    cjk_candidates = (
-        "SimSun",
-        "Songti SC",
-        "Noto Serif CJK SC",
-        "Noto Serif CJK JP",
-        "Noto Serif CJK KR",
-        "Noto Serif CJK TC",
-        "Source Han Serif SC",
-        "STSong",
-        "FangSong",
-        "Microsoft YaHei",
-        "PingFang SC",
-        "STHeiti",
-        "Noto Sans CJK SC",
-        "Noto Sans CJK JP",
-        "Noto Sans CJK KR",
-        "Noto Sans CJK TC",
-        "Source Han Sans SC",
-        "WenQuanYi Zen Hei",
-        "WenQuanYi Micro Hei",
-        "Droid Sans Fallback",
-        "Arial Unicode MS",
-    )
-    cjk = next((name for name in cjk_candidates if name in upright), None)
-    if cjk is None:
-        # 兜底：只在文本确实含中文字符时，扫描已安装的常规字体，取第一个覆盖该汉字的
-        # （兼容各发行版自带字体）；不拿非汉字字符探测，避免误选 GNU Unifont 这类覆盖全码位的字体。
-        probe = next(
-            (
-                ord(char)
-                for char in text
-                if 0x3400 <= ord(char) <= 0x9FFF or 0xF900 <= ord(char) <= 0xFAFF
-            ),
-            None,
-        )
-        if probe is not None:
-            for font in sorted(font_manager.fontManager.ttflist, key=lambda f: f.name):
-                if not regular(font):
-                    continue
-                try:
-                    if probe in FT2Font(font.fname).get_charmap():
-                        cjk = font.name
-                        break
-                except (OSError, RuntimeError):
-                    continue
-    latin = "Times New Roman" if "Times New Roman" in available else "DejaVu Serif"
-    custom = (config or {}).get("font_family", [])
-    missing_fonts = [name for name in custom if name not in available]
-    if missing_fonts:
-        raise ValueError("指定字体未安装: " + ", ".join(missing_fonts))
-    families = list(dict.fromkeys([*(custom or [latin]), *([cjk] if cjk else [])]))
-    coverage = set()
-    for family in families:
-        path = font_manager.findfont(
-            font_manager.FontProperties(family=[family]), fallback_to_default=False
-        )
-        coverage.update(FT2Font(path).get_charmap())
-    missing = sorted({char for char in text if not char.isspace() and ord(char) not in coverage})
-    if missing:
-        raise RuntimeError(
-            "字体缺少以下字形: " + "".join(missing[:30]) + "，请安装字体并在 font_family 中指定"
-        )
-    return {
-        "font.family": families,
-        "font.size": (config or {}).get("font_size", 10.5),
-        "axes.unicode_minus": False,
-        "pdf.fonttype": 42,
-        "svg.fonttype": "path",
-        "mathtext.fontset": "stix",
-        "savefig.facecolor": "white",
-    }
+    """选择内置思源黑体 + 平台回退链，逐字检查字形；缺字发警告并在导出清单记录。"""
+    return font_support.font_settings(text, config)
 
 
 # ---------------------------------------------------------------------------
@@ -652,7 +625,6 @@ def _place_curve_labels(figure, axis, curves, config):
     if not config.get("number_lines"):
         return []
     import numpy as np
-    from matplotlib.font_manager import FontProperties
 
     count = len(curves)
     if count < 1:
@@ -666,7 +638,6 @@ def _place_curve_labels(figure, axis, curves, config):
         ext = legend.get_window_extent(renderer)
         legend_box = (ext.x0, ext.y0, ext.x1, ext.y1)
     font_pt = config["legend_font_size"]
-    prop = FontProperties(size=font_pt)
     dense = _dense_display_points(axis, curves, factor=3)
     placed = []
     labels = []
@@ -674,7 +645,13 @@ def _place_curve_labels(figure, axis, curves, config):
         if len(xs) < 2:
             continue
         text = str(index + 1)
-        width, height, _ = renderer.get_text_width_height_descent(text, prop, ismath=False)
+        # 用真实 Text 测量包围盒（font 的 line box 比 get_text_width_height_descent 高，
+        # 内置思源黑体下会多出 ascent/descent，直接用后者会把编号放到坐标区外被上边框裁切）
+        probe = figure.text(0, 0, text, fontsize=font_pt, ha="left", va="bottom")
+        figure.canvas.draw()
+        probe_box = probe.get_window_extent(renderer)
+        width, height = probe_box.width, probe_box.height
+        probe.remove()
         pts = axis.transData.transform(
             np.column_stack([np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)])
         )
@@ -743,6 +720,7 @@ def lines_figure(
     """每个情景一条曲线；颜色与线型同时区分，黑白打印也能分辨。"""
     import matplotlib.pyplot as plt
 
+    font_support.ensure_default_font()
     config = config or load_plot_config()
     count = len(results)
     if count > config["max_lines"]:
@@ -789,6 +767,7 @@ def band_figure(
     import matplotlib.pyplot as plt
     import numpy as np
 
+    font_support.ensure_default_font()
     config = config or load_plot_config()
     times = results[0][1].times
     if any(result.times != times for _, result in results):
@@ -872,6 +851,7 @@ def phase_figure(
     """
     import matplotlib.pyplot as plt
 
+    font_support.ensure_default_font()
     config = config or load_plot_config()
     count = len(results)
     if count > config["max_lines"]:
@@ -1029,6 +1009,7 @@ def grid_figure(
     import matplotlib.pyplot as plt
     from matplotlib.gridspec import GridSpec
 
+    font_support.ensure_default_font()
     config = config or load_plot_config()
     count = len(results)
     if count > config["max_lines"]:
@@ -1273,8 +1254,14 @@ def export_figures(
         + "0123456789−–%(), abcdef"
         + ("Medians" if style == "band" else "")
     )
-    fonts = font_settings(corpus, render)
+    fonts, font_info = font_support.resolve_plot_fonts(corpus, render)
     report["resolved_font_families"] = fonts["font.family"]
+    report["font_source"] = font_info["font_source"]
+    report["glyph_coverage"] = font_info
+    report["typography"] = typography_spec(config, pixel_size, dpi, theme=theme, style=style)
+    if font_info["missing_chars"]:
+        message = font_support.warn_missing_glyphs(font_info["missing_chars"], "绘图导出")
+        report["glyph_coverage"]["warning"] = message
     # 全部渲染成功后再写文件，中途出错不会留下半套图片
     rendered = []
     with plt.rc_context(fonts):

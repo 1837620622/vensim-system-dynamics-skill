@@ -892,4 +892,12 @@ def format_info(info: dict, edition: str | None = None, candidate: dict | None =
             "（含 venPLE64.exe）、%PUBLIC%\\Vensim\\PLE\\*.vrf 登记文件与 venple.ini；"
             "macOS 上查找 /Applications/*Vensim*.app。可以用 --edition 或 --vensim-exe 显式指定。"
         )
+    try:
+        import font_support
+
+        report["font_diagnostics"] = font_support.vensim_font_diagnostics(
+            candidate=candidate, venple_ini=report.get("venple_ini"), edition=edition
+        )
+    except Exception as exc:  # noqa: BLE001 - 诊断失败不能影响 vensim-info 主结果
+        report["font_diagnostics"] = {"error": f"{type(exc).__name__}: {exc}"}
     return report

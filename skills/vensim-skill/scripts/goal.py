@@ -703,7 +703,7 @@ def stage_report(goal: dict, out: Path, context: dict, stages: dict) -> dict:
         if not row:
             continue
         checks = "; ".join(
-            f"{'✓' if item['ok'] else '✗'} {item['name']}"
+            f"{'✓' if item['ok'] else '×'} {item['name']}"
             + (f" ({item.get('error')})" if item.get("error") else "")
             for item in row.get("checks", [])
         )
@@ -763,7 +763,7 @@ def stage_report(goal: dict, out: Path, context: dict, stages: dict) -> dict:
         if not row:
             continue
         checks_html = "<br>".join(
-            f"{'✓' if item['ok'] else '✗'} {_escape(item['name'])}"
+            f"{'✓' if item['ok'] else '×'} {_escape(item['name'])}"
             for item in row.get("checks", [])
         )
         rows_html.append(

@@ -5,3 +5,6 @@
 # 入口脚本使用目标平台的换行。
 *.sh text eol=lf
 *.cmd text eol=crlf
+
+# 内置字体是二进制文件，禁止换行转换。
+skills/vensim-skill/assets/fonts/*.otf -text

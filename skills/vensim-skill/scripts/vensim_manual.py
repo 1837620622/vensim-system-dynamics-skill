@@ -823,7 +823,8 @@ def render_html(manual: dict) -> str:
         f"<title>{esc(manual['title'])}</title>",
         "<style>",
         "body{max-width:960px;margin:32px auto;padding:0 20px;color:#1a1a1a;background:#fff;"
-        'font:16px/1.65 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}',
+        'font:16px/1.65 "Source Han Sans SC","Noto Sans CJK SC",-apple-system,"Segoe UI",'
+        '"PingFang SC","Microsoft YaHei","SimHei",sans-serif}',
         "h1{font-size:28px;border-bottom:2px solid #222;padding-bottom:8px}",
         "h2{font-size:22px;margin-top:36px;border-bottom:1px solid #ccc;padding-bottom:4px}",
         "h3{font-size:18px;margin-top:28px}",
@@ -1085,6 +1086,16 @@ def run_procedure(
             log(f"[{step['index']:02d}] FAIL  {record['error']}")
         manual["steps"].append(record)
     manual["result_file"] = state.get("result_file")
+    import font_support
+
+    manual_text = json.dumps(manual, ensure_ascii=False)
+    _families, _missing, glyph_info = font_support.resolve_font_families(manual_text)
+    glyph_info["checked_chars"] = len({char for char in manual_text if not char.isspace()})
+    if glyph_info["missing_chars"]:
+        glyph_info["warning"] = font_support.warn_missing_glyphs(
+            glyph_info["missing_chars"], "操作手册"
+        )
+    manual["font_coverage"] = glyph_info
     markdown = render_markdown(manual)
     html_text = render_html(manual)
     manual["files"] = {"markdown": "manual.md", "html": "manual.html", "json": "manual.json"}

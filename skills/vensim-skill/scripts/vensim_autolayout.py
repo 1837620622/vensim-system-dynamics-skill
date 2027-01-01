@@ -743,12 +743,18 @@ def view_advice(views) -> list[str]:
 
 
 def command_audit(path: Path) -> int:
+    import font_support
     from vensim_engine import extract_deps, parse_equations
 
-    _, views = load_mdl(path)
+    lines, views = load_mdl(path)
     equations = parse_equations(_read_text(path), expand=False)
     errors = 0
     print(f"AUDIT: {path}")
+    glyphs = font_support.sketch_glyph_report(lines, views)
+    if glyphs["missing_chars"]:
+        print(
+            "  WARNING " + font_support.missing_glyph_message(glyphs["missing_chars"], "字形覆盖")
+        )
     for view in views:
         metrics = measure_view(view)
         errors += (
@@ -1259,13 +1265,24 @@ def command_layout(
 
 
 def command_visual(path, output=None, strict=False, max_crossings=0):
-    _, views = load_mdl(path)
-    records = [{"view": view.name, **measure_view(view)} for view in views]
+    import font_support
+
+    lines, views = load_mdl(path)
+    glyphs = font_support.sketch_glyph_report(lines, views)
+    records = []
+    for view in views:
+        record = {"view": view.name, **measure_view(view)}
+        record["glyph_missing"] = glyphs["missing_chars"]
+        records.append(record)
+    if glyphs["missing_chars"]:
+        font_support.warn_missing_glyphs(glyphs["missing_chars"], "visual 字形覆盖")
     report = {
         "model": str(path),
         "views": records,
+        "font_coverage": glyphs,
         "view_advice": view_advice(views),
-        "pass": all(quality_pass(record, max_crossings) for record in records),
+        "pass": all(quality_pass(record, max_crossings) for record in records)
+        and not glyphs["missing_chars"],
     }
     data = json.dumps(report, ensure_ascii=False, indent=2)
     if output:

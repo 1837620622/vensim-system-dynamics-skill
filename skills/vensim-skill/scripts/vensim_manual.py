@@ -25,6 +25,7 @@ import sys
 import time
 from pathlib import Path
 
+from console import configure_stdio
 from mdl_document import MdlDocument, atomic_write, preflight_outputs
 from vensim_driver import StepFailed
 from vensim_editions import (
@@ -51,12 +52,12 @@ ACTION_KEYS = {
     "hotkey": {"type", "keys"},
     "type": {"type", "text"},
     "click": {"type", "window", "button"},
-    "wait_window": {"type", "window", "timeout"},
+    "wait_window": {"type", "window", "timeout", "expect_title"},
     "wait_seconds": {"type", "seconds"},
     "screenshot": {"type", "window"},
-    "check_model": {"type", "window"},
-    "units_check": {"type", "window"},
-    "run_simulation": {"type", "window"},
+    "check_model": {"type", "window", "timeout", "expect_text"},
+    "units_check": {"type", "window", "timeout", "expect_text"},
+    "run_simulation": {"type", "window", "timeout"},
     "simulation_setup": {"type", "window"},
     "switch_view": {"type", "direction"},
     "command_script": {"type", "path", "window", "timeout"},
@@ -257,6 +258,18 @@ def _check_action_params(action: dict, where: str) -> None:
         raise ProcedureError(f"{where}: wait_seconds 需要非负的 seconds")
     if kind == "switch_view" and action.get("direction") not in {"next", "prev"}:
         raise ProcedureError(f"{where}: switch_view.direction 只能是 next 或 prev")
+    if (
+        kind == "wait_window"
+        and "expect_title" in action
+        and not isinstance(action["expect_title"], str)
+    ):
+        raise ProcedureError(f"{where}: wait_window.expect_title 必须是字符串")
+    if (
+        kind in {"check_model", "units_check"}
+        and "expect_text" in action
+        and not isinstance(action["expect_text"], str)
+    ):
+        raise ProcedureError(f"{where}: {kind}.expect_text 必须是字符串")
     if kind == "dismiss":
         if not isinstance(action.get("button"), str) or not action["button"].strip():
             raise ProcedureError(f"{where}: dismiss 需要 button（按钮文字，如 No、Close、OK）")
@@ -269,7 +282,17 @@ def _check_action_params(action: dict, where: str) -> None:
             value = action.get(key)
             if isinstance(value, bool) or not isinstance(value, int):
                 raise ProcedureError(f"{where}: click_at 需要整数 {key}（屏幕像素坐标）")
-    if kind in {"wait_window", "open_model", "launch", "command_script", "click", "dismiss"} and (
+    if kind in {
+        "wait_window",
+        "open_model",
+        "launch",
+        "command_script",
+        "click",
+        "dismiss",
+        "check_model",
+        "units_check",
+        "run_simulation",
+    } and (
         "timeout" in action
         and (
             isinstance(action["timeout"], bool)
@@ -317,16 +340,68 @@ def png_dimensions(path: Path) -> tuple[int, int]:
 
 
 def _screenshot_quality(path: Path):
-    """有 Pillow 时检查截图是否全黑/全同色；没有时返回 None（未检查）。"""
+    """截图强校验（需 Pillow；没有 Pillow 时返回 None 表示无法验证）。
+
+    检查：文件是 PNG 且尺寸合理（32–30000 像素）、PNG 完整可被 Pillow 重新打开并读回全部像素、
+    图像不是全黑或全同色。返回 {"usable", "message", "width", "height"}。
+    """
     try:
-        from vensim_driver import image_is_uniform
-    except ImportError:  # pragma: no cover
+        from PIL import Image
+    except ImportError:  # pragma: no cover - 取决于可选依赖
         return None
     try:
-        usable, message = image_is_uniform(path)
-    except Exception:  # noqa: BLE001 - Pillow 未安装
-        return None
-    return {"usable": bool(usable), "message": message}
+        width, height = png_dimensions(path)
+    except ProcedureError as exc:
+        return {"usable": False, "message": str(exc), "width": None, "height": None}
+    if width < 32 or height < 32 or width > 30000 or height > 30000:
+        return {
+            "usable": False,
+            "message": f"截图尺寸不合理（{width}×{height}）",
+            "width": width,
+            "height": height,
+        }
+    try:
+        with Image.open(path) as image:
+            image.verify()  # 校验 PNG 结构完整（CRC 等）
+        with Image.open(path) as image:
+            image.load()  # 重新打开并读回全部像素
+            gray = image.convert("L")
+            low, high = gray.getextrema()
+            read_width, read_height = image.size
+    except Exception as exc:  # noqa: BLE001 - 损坏的 PNG 不能当成功截图
+        return {
+            "usable": False,
+            "message": f"PNG 无法被 Pillow 读回: {type(exc).__name__}: {exc}",
+            "width": width,
+            "height": height,
+        }
+    if (read_width, read_height) != (width, height):
+        return {
+            "usable": False,
+            "message": f"PNG 头与实际像素尺寸不一致（{width}×{height} vs {read_width}×{read_height}）",
+            "width": width,
+            "height": height,
+        }
+    if low == high:
+        return {
+            "usable": False,
+            "message": f"截图全部是同一灰度值 {low}（{width}×{height}）",
+            "width": width,
+            "height": height,
+        }
+    if high - low <= 3 and high <= 8:
+        return {
+            "usable": False,
+            "message": f"截图接近全黑（灰度 {low}–{high}，{width}×{height}）",
+            "width": width,
+            "height": height,
+        }
+    return {
+        "usable": True,
+        "message": f"截图有内容（灰度 {low}–{high}，{width}×{height}）",
+        "width": width,
+        "height": height,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -348,8 +423,42 @@ def _resolve(base_dir: Path, value: str) -> Path:
     return first
 
 
+def _normalize_text(value: str) -> str:
+    return " ".join((value or "").lower().split())
+
+
+def _result_files(model_path: str | None) -> list[Path]:
+    """模型目录里的 Vensim 运行结果文件（current.vdfx / *.vdfx / *.vdf）。"""
+    if not model_path:
+        return []
+    folder = Path(model_path).resolve().parent
+    files = []
+    for pattern in ("current.vdfx", "current.vdf", "*.vdfx", "*.vdf"):
+        files.extend(sorted(folder.glob(pattern)))
+    seen, unique = set(), []
+    for item in files:
+        if item.is_file() and item not in seen:
+            seen.add(item)
+            unique.append(item)
+    return unique
+
+
+def _wait_result_file(model_path: str | None, since: float, timeout: float) -> Path | None:
+    deadline = time.monotonic() + max(0.0, timeout)
+    while True:
+        for item in _result_files(model_path):
+            try:
+                if item.stat().st_mtime >= since - 2.0:
+                    return item
+            except OSError:
+                continue
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.3)
+
+
 def execute_action(driver, action: dict, state: dict, base_dir: Path) -> str:
-    """执行一个动作并返回给手册看的“动作说明”。"""
+    """执行一个动作并返回给手册看的“动作说明”；动作没真正生效时抛 StepFailed。"""
     kind = action["type"]
     window = action.get("window", "Vensim")
     if kind == "launch":
@@ -380,17 +489,25 @@ def execute_action(driver, action: dict, state: dict, base_dir: Path) -> str:
         result = driver.dismiss_dialog(action["button"], action.get("window"), timeout)
         if result is None:
             if action.get("optional"):
+                state["dismiss_skipped"] = True
                 return f"未出现含「{action['button']}」按钮的对话框（可选步骤，跳过）"
             raise StepFailed(f"等待含「{action['button']}」按钮的对话框超时（{timeout:g} 秒）")
-        state["dialog_window"] = result.get("hwnd")
         state.setdefault("dismissed", []).append(result)
         return f"对话框「{result.get('title', '')}」点击「{action['button']}」"
     if kind == "click_at":
         driver.click_at(int(action["x"]), int(action["y"]))
         return f"在屏幕坐标 ({action['x']}, {action['y']}) 单击"
     if kind == "wait_window":
-        state["window"] = driver.wait_window(window, timeout=float(action.get("timeout", 30.0)))
-        return f"等待窗口标题匹配 `{window}`"
+        hwnd = driver.wait_window(window, timeout=float(action.get("timeout", 30.0)))
+        state["window"] = hwnd
+        title = driver.window_title(hwnd) if hasattr(driver, "window_title") else ""
+        state["window_title"] = title
+        expect_title = action.get("expect_title")
+        if expect_title and expect_title.lower() not in (title or "").lower():
+            raise StepFailed(
+                f"窗口标题不含「{expect_title}」：实际标题为「{title or '（读不到标题）'}」"
+            )
+        return f"等待窗口标题匹配 `{window}`" + (f" 且含「{expect_title}」" if expect_title else "")
     if state.get("window") is None:
         state["window"] = driver.wait_window(window, timeout=float(action.get("timeout", 10.0)))
     driver.focus(state["window"])
@@ -412,20 +529,61 @@ def execute_action(driver, action: dict, state: dict, base_dir: Path) -> str:
     if kind == "click":
         driver.click_button(action["window"], action["button"])
         return f"点击窗口 /{action['window']}/ 的按钮 “{action['button']}”"
-    if kind == "check_model":
-        driver.hotkey("ctrl+t")
-        driver.wait(0.4)
-        return "Ctrl+T 执行 Model > Check Model"
-    if kind == "units_check":
-        driver.hotkey("ctrl+u")
-        driver.wait(0.4)
-        return "Ctrl+U 执行 Model > Units Check"
+    if kind in {"check_model", "units_check"}:
+        key = "ctrl+t" if kind == "check_model" else "ctrl+u"
+        action_name = "Model > Check Model" if kind == "check_model" else "Model > Units Check"
+        expect = action.get("expect_text")
+        if expect is None:
+            expect = "Model is OK" if kind == "check_model" else "Units are OK"
+        timeout = float(action.get("timeout", 8.0))
+        driver.hotkey(key)
+        dialog = driver.wait_message_dialog(timeout=timeout)
+        if dialog is None:
+            raise StepFailed(
+                f"按 Ctrl+{key[-1].upper()}（{action_name}）后 {timeout:g} 秒内没有出现结果对话框"
+            )
+        texts = " | ".join(dialog.get("texts", []))
+        state["dialog_window"] = dialog.get("hwnd")
+        state["last_dialog_text"] = texts
+        if _normalize_text(expect) not in _normalize_text(texts):
+            raise StepFailed(
+                f"{action_name} 结果对话框内容不是预期的「{expect}」：实际「{texts or dialog.get('title', '')}」"
+            )
+        return f"Ctrl+{key[-1].upper()} 执行 {action_name}，结果对话框显示「{expect}」"
     if kind == "simulation_setup":
+        edition = state.get("edition", "unknown")
+        if edition in {"ple", "ple+", "reader"}:
+            raise StepFailed(
+                f"Vensim {EDITION_NAMES.get(edition, edition)} 没有 Simulation Setup（Ctrl+E）对话框"
+                "（官方 Model Menu：Pro / DSS 才有）；PLE 上请改用工具栏 Set 或直接改方程"
+            )
         driver.hotkey("ctrl+e")
         return "Ctrl+E 进入 Simulation Setup（可修改常量/查找表）"
     if kind == "run_simulation":
+        started = time.time()
         driver.hotkey("ctrl+r")
-        return "Ctrl+R 运行仿真（工具栏 Run 的快捷键）"
+        driver.wait(0.5)
+        # 目录里已有 current.vdfx 时会弹 Question from Vensim（覆盖确认），自动点 Yes
+        if hasattr(driver, "dismiss_dialog"):
+            try:
+                prompt = driver.dismiss_dialog("Yes", r"Question from Vensim", 1.2)
+            except Exception:  # noqa: BLE001 - 没有覆盖询问时忽略
+                prompt = None
+            if prompt:
+                state.setdefault("dismissed", []).append(prompt)
+        timeout = float(action.get("timeout", 15.0))
+        result_file = _wait_result_file(state.get("model_path"), started, timeout)
+        if result_file is None:
+            folder = (
+                Path(state["model_path"]).resolve().parent
+                if state.get("model_path")
+                else "（未指定模型目录）"
+            )
+            raise StepFailed(
+                f"Ctrl+R 后 {timeout:g} 秒内模型目录 {folder} 没有出现新的 .vdfx/.vdf 结果文件"
+            )
+        state["result_file"] = str(result_file)
+        return f"Ctrl+R 运行仿真，生成结果文件 `{result_file.name}`"
     if kind == "switch_view":
         driver.hotkey("pagedown" if action["direction"] == "next" else "pageup")
         return f"Page {'Down' if action['direction'] == 'next' else 'Up'} 切换视图"
@@ -441,10 +599,19 @@ def execute_action(driver, action: dict, state: dict, base_dir: Path) -> str:
         state["window"] = driver.wait_window(window, timeout=float(action.get("timeout", 30.0)))
         return f"打开并运行命令脚本 `{path}`（Vensim DSS）"
     if kind == "quit":
-        driver.hotkey("alt+f4")
-        driver.wait(0.5)
+        hwnd = state.get("window")
+        closed = False
+        if hasattr(driver, "close_window"):
+            try:
+                closed = bool(driver.close_window(hwnd, timeout=3.0))
+            except Exception:  # noqa: BLE001 - 退回终止进程
+                closed = False
+        driver.close()
+        driver.wait(0.3)
         state["window"] = None
-        return "Alt+F4 退出 Vensim"
+        if closed:
+            return "发送 WM_CLOSE 关闭主窗口并结束进程"
+        return "结束 Vensim 进程（WM_CLOSE 未确认关闭）"
     raise ProcedureError(f"未实现的动作: {kind}")
 
 
@@ -559,9 +726,24 @@ def render_markdown(manual: dict) -> str:
     lines.append("")
     lines.append("## 操作步骤")
     lines.append("")
-    for step in manual["steps"]:
-        lines.append(f"### {step['index']:02d} {step['title']}")
+    if not manual.get("ok", True):
+        lines.append(
+            f"> **本手册有失败步骤**：第 {manual.get('failed_step')} 步失败——{manual.get('error')}。"
+        )
         lines.append("")
+    for step in manual["steps"]:
+        status = step.get("status", "ok")
+        marker = {"ok": "通过", "failed": "失败", "skipped": "未执行（前序失败）"}.get(
+            status, status
+        )
+        lines.append(f"### {step['index']:02d} {step['title']}（{marker}）")
+        lines.append("")
+        if step.get("error"):
+            lines.append(f"**失败原因**：{step['error']}")
+            lines.append("")
+        if step.get("dialog_text"):
+            lines.append(f"**对话框文本**：{step['dialog_text']}")
+            lines.append("")
         if step.get("instruction"):
             lines.append(f"**操作**：{step['instruction']}")
             lines.append("")
@@ -764,7 +946,12 @@ def run_procedure(
     preflight_outputs(outputs, inputs)
     images_dir = output_dir / "images"
     images_dir.mkdir(parents=True, exist_ok=True)
-    state = {"window": None, "exe": exe, "model_path": str(model_path) if model_path else None}
+    state = {
+        "window": None,
+        "exe": exe,
+        "model_path": str(model_path) if model_path else None,
+        "edition": edition,
+    }
     environment = _environment(edition, candidate, exe)
     manual = {
         "title": procedure["title"],
@@ -775,75 +962,129 @@ def run_procedure(
         "model": model_facts(model_path),
         "procedure": str(procedure_path),
         "steps": [],
+        "ok": True,
+        "failed_step": None,
+        "error": None,
+        "result_file": None,
     }
+    failure: Exception | None = None
+    previous_sha: str | None = None
     for step in procedure["steps"]:
         action = step["action"]
         kind = action["type"]
-        log(f"[{step['index']:02d}] {step['title']} ...")
-        action_text = execute_action(driver, action, state, base_dir)
-        settle = step.get("settle_seconds", ACTION_SETTLE[kind])
-        if settle:
-            driver.wait(float(settle))
-        shot_record = None
-        want_shot = step.get("screenshot", kind != "wait_seconds")
-        if want_shot:
-            window_handle = state.pop("dialog_window", None)
-            if window_handle is None:
-                window_handle = state.get("window")
+        record = {
+            "index": step["index"],
+            "id": step["id"],
+            "title": step["title"],
+            "instruction": step.get("instruction", ""),
+            "expect": step.get("expect", ""),
+            "notes": step.get("notes", ""),
+            "requires": step.get("requires", []),
+            "action": action,
+            "action_text": "",
+            "status": "ok",
+            "error": None,
+            "window_title_after": "",
+            "dialog_text": None,
+            "screenshot": None,
+        }
+        if failure is not None:
+            record["status"] = "skipped"
+            record["error"] = "前序步骤失败，未执行"
+            manual["steps"].append(record)
+            continue
+        state.pop("dialog_window", None)
+        state.pop("dismiss_skipped", None)
+        state.pop("last_dialog_text", None)
+        try:
+            log(f"[{step['index']:02d}] {step['title']} ...")
+            action_text = execute_action(driver, action, state, base_dir)
+            record["action_text"] = action_text
+            settle = step.get("settle_seconds", ACTION_SETTLE[kind])
+            if settle:
+                driver.wait(float(settle))
+            want_shot = step.get("screenshot", kind != "wait_seconds")
+            if kind == "dismiss" and state.get("dismiss_skipped"):
+                want_shot = False  # 可选对话框没出现时不重复截主窗口
+            shot_record = None
+            if want_shot:
+                window_handle = state.pop("dialog_window", None)
                 if window_handle is None:
-                    window_handle = driver.wait_window(action.get("window", "Vensim"), timeout=10.0)
-                    state["window"] = window_handle
-            safe_id = re.sub(r"[^\w-]+", "_", step["id"])[:40].strip("_") or "step"
-            filename = f"{step['index']:02d}_{safe_id}.png"
-            image_path = images_dir / filename
-            info = driver.screenshot(image_path, window=window_handle) or {}
-            if not image_path.is_file():
-                raise ProcedureError(f"第 {step['index']:02d} 步没有生成截图文件: {image_path}")
-            width, height = png_dimensions(image_path)
-            quality = _screenshot_quality(image_path)
-            if quality is not None and quality["usable"] is False:
-                # 全黑或全同色的截图不能当成功结果：直接判这一步失败
-                raise StepFailed(
-                    f"第 {step['index']:02d} 步截图不可用：{quality['message']}；"
-                    "全黑或全同色的截图不能当成成功结果"
+                    window_handle = state.get("window")
+                    if window_handle is None:
+                        window_handle = driver.wait_window(
+                            action.get("window", "Vensim"), timeout=10.0
+                        )
+                        state["window"] = window_handle
+                safe_id = re.sub(r"[^\w-]+", "_", step["id"])[:40].strip("_") or "step"
+                filename = f"{step['index']:02d}_{safe_id}.png"
+                image_path = images_dir / filename
+                info = driver.screenshot(image_path, window=window_handle) or {}
+                if not image_path.is_file():
+                    raise ProcedureError(f"第 {step['index']:02d} 步没有生成截图文件: {image_path}")
+                width, height = png_dimensions(image_path)
+                quality = _screenshot_quality(image_path)
+                if info.get("within_screen") is False:
+                    raise StepFailed(
+                        f"第 {step['index']:02d} 步截图越界：窗口矩形超出屏幕范围"
+                        f"（screen={info.get('screen')}）"
+                    )
+                if quality is not None and quality["usable"] is False:
+                    # 全黑、全同色、尺寸异常、PNG 读不回的截图不能当成功结果
+                    raise StepFailed(
+                        f"第 {step['index']:02d} 步截图不可用：{quality['message']}；"
+                        "全黑或全同色的截图不能当成成功结果"
+                    )
+                shot_sha = hashlib.sha256(image_path.read_bytes()).hexdigest()
+                if previous_sha == shot_sha:
+                    raise StepFailed(
+                        f"第 {step['index']:02d} 步截图与上一步内容完全相同（SHA 相同），"
+                        "窗口没有变化，上一步很可能没有真正生效"
+                    )
+                shot_record = {
+                    "file": f"images/{filename}",
+                    "width": width,
+                    "height": height,
+                    "sha256": shot_sha,
+                    "backend": info.get("backend"),
+                    "attempts": info.get("attempts"),
+                    "title": info.get("title"),
+                    "within_screen": info.get("within_screen"),
+                    "usable": quality["usable"] if quality else None,
+                    "quality_note": quality["message"] if quality else "未安装 Pillow，未检查内容",
+                }
+                if info.get("width") not in (None, width) or info.get("height") not in (
+                    None,
+                    height,
+                ):
+                    raise ProcedureError(
+                        f"第 {step['index']:02d} 步截图尺寸不一致: 驱动报告 "
+                        f"{info.get('width')}×{info.get('height')}，PNG 文件实际 {width}×{height}"
+                    )
+                previous_sha = shot_sha
+            record["screenshot"] = shot_record
+            record["dialog_text"] = state.get("last_dialog_text")
+            record["window_title_after"] = state.get("window_title") or ""
+            log(
+                f"[{step['index']:02d}] OK  {action_text}"
+                + (
+                    f"  → {shot_record['file']} ({shot_record['width']}×{shot_record['height']})"
+                    if shot_record
+                    else ""
                 )
-            shot_record = {
-                "file": f"images/{filename}",
-                "width": width,
-                "height": height,
-                "sha256": hashlib.sha256(image_path.read_bytes()).hexdigest(),
-                "backend": info.get("backend"),
-                "attempts": info.get("attempts"),
-                "usable": quality["usable"] if quality else None,
-                "quality_note": quality["message"] if quality else "未安装 Pillow，未检查是否全黑",
-            }
-            if info.get("width") not in (None, width) or info.get("height") not in (None, height):
-                raise ProcedureError(
-                    f"第 {step['index']:02d} 步截图尺寸不一致: 驱动报告 {info.get('width')}×{info.get('height')}，"
-                    f"PNG 文件实际 {width}×{height}"
-                )
-        manual["steps"].append(
-            {
-                "index": step["index"],
-                "id": step["id"],
-                "title": step["title"],
-                "instruction": step.get("instruction", ""),
-                "expect": step.get("expect", ""),
-                "notes": step.get("notes", ""),
-                "requires": step.get("requires", []),
-                "action": action,
-                "action_text": action_text,
-                "screenshot": shot_record,
-            }
-        )
-        log(
-            f"[{step['index']:02d}] OK  {action_text}"
-            + (
-                f"  → {shot_record['file']} ({shot_record['width']}×{shot_record['height']})"
-                if shot_record
-                else ""
             )
-        )
+        except Exception as exc:  # noqa: BLE001 - 失败要如实记进手册，不能静默跳过
+            failure = exc
+            record["status"] = "failed"
+            record["error"] = f"{type(exc).__name__}: {exc}"
+            record["dialog_text"] = state.get("last_dialog_text")
+            record["window_title_after"] = state.get("window_title") or ""
+            manual["ok"] = False
+            manual["failed_step"] = step["index"]
+            manual["error"] = record["error"]
+            log(f"[{step['index']:02d}] FAIL  {record['error']}")
+        manual["steps"].append(record)
+    manual["result_file"] = state.get("result_file")
     markdown = render_markdown(manual)
     html_text = render_html(manual)
     manual["files"] = {"markdown": "manual.md", "html": "manual.html", "json": "manual.json"}
@@ -854,6 +1095,10 @@ def run_procedure(
         (json.dumps(manual, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
     )
     return {
+        "ok": manual["ok"],
+        "failed_step": manual["failed_step"],
+        "error": manual["error"],
+        "result_file": manual["result_file"],
         "manual": str(output_dir / "manual.json"),
         "markdown": str(output_dir / "manual.md"),
         "html": str(output_dir / "manual.html"),
@@ -943,7 +1188,7 @@ def command_manual(args) -> int:
     finally:
         driver.close()
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 0
+    return 0 if report.get("ok", True) else 1
 
 
 def command_capture(args) -> int:
@@ -957,6 +1202,12 @@ def command_capture(args) -> int:
         info = driver.screenshot(output, window=hwnd)
         width, height = png_dimensions(output)
         quality = _screenshot_quality(output)
+        if info.get("within_screen") is False:
+            raise StepFailed(f"截图越界：窗口矩形超出屏幕范围（screen={info.get('screen')}）")
+        if quality is None:
+            raise ProcedureError("截图需要 Pillow 做完整性检查（requirements/constraints.txt）")
+        if not quality["usable"]:
+            raise StepFailed(f"截图不可用：{quality['message']}")
         report = {
             "path": str(output),
             "width": width,
@@ -965,8 +1216,9 @@ def command_capture(args) -> int:
             "window": args.window,
             "backend": info.get("backend"),
             "attempts": info.get("attempts"),
-            "usable": quality["usable"] if quality else None,
-            "note": quality["message"] if quality else "未安装 Pillow，未检查是否全黑",
+            "within_screen": info.get("within_screen"),
+            "usable": quality["usable"],
+            "note": quality["message"],
         }
         if info.get("width") not in (None, width) or info.get("height") not in (None, height):
             raise ProcedureError("截图尺寸与驱动报告不一致")
@@ -977,16 +1229,21 @@ def command_capture(args) -> int:
 
 
 def selftest_procedure() -> dict:
-    """内置真机自检过程（键盘/工具路线，PLE 可用）：打开示例 → 关启动对话框 → Check → Units → 仿真 → 退出。"""
+    """内置真机自检过程（键盘/工具路线，PLE 可用）：打开示例 → 关启动对话框 → Check → Units → 仿真 → 退出。
+
+    每一步都有硬性校验：窗口标题含 Workbench Variable、结果对话框文本匹配、运行后生成 .vdfx、
+    相邻截图 SHA 不得相同、截图内容质量检查（黑像素 > 50%、全同色、尺寸异常均判失败）。
+    """
     return validate_procedure(
         {
             "schema": 1,
             "title": "Vensim 自检（vensim-skill）",
             "subtitle": "启动并打开示例 → 关闭启动对话框 → Check Model → Units Check → 仿真 → 退出",
             "description": (
-                "由 vensim-selftest 生成的真机冒烟手册。按真实 Vensim PLE 11.1.0 上实测的操作顺序编写："
-                "命令行带模型路径直接打开；每次启动先关更新检查提示（No）与 About（Close）；"
-                "Ctrl+T / Ctrl+U / Ctrl+R。只用到键盘操作，PLE 就能跑（命令脚本仅 DSS，不在此过程里）。"
+                "由 vensim-selftest 生成的真机冒烟手册。按真实 Vensim PLE 11.1.0（Wine 实测）的操作顺序编写："
+                "命令行带模型路径直接打开；每次启动先关更新检查提示（No）与 About（Close）、自动备份提示（如有）；"
+                "Ctrl+T 后读取结果框文本「Model is OK.」；Ctrl+U 同理；Ctrl+R 后核对模型目录生成新的 .vdfx；"
+                "只用到键盘操作，PLE 就能跑（命令脚本仅 DSS，不在此过程里）。"
             ),
             "author": "vensim-skill",
             "model": "assets/examples/inventory_zh.mdl",
@@ -994,9 +1251,15 @@ def selftest_procedure() -> dict:
                 {
                     "id": "launch",
                     "title": "启动 Vensim 并打开示例模型",
-                    "action": {"type": "launch", "args": ["{model}"]},
-                    "instruction": "启动本机 Vensim；命令行参数直接带上示例模型路径（实测 venPLE64.exe <model.mdl> 可直接打开）。",
-                    "expect": "出现 Vensim 主窗口；约 4–8 秒后弹出更新检查提示与 About 窗口。",
+                    "action": {
+                        "type": "launch",
+                        "window": "Vensim.*:.*:",
+                        "timeout": 50,
+                        "args": ["{model}"],
+                    },
+                    "instruction": "启动本机 Vensim，命令行参数直接带上示例模型路径（实测 venPLE64.exe <model.mdl> 可直接打开；主窗标题变成「Vensim … : 模型名 : Workbench Variable : 变量」）。",
+                    "expect": "出现标题含模型名与 Workbench Variable 的主窗口；约 6–9 秒内弹出更新检查提示与 About 窗口。",
+                    "screenshot": False,
                 },
                 {
                     "id": "dismiss_updates",
@@ -1005,11 +1268,11 @@ def selftest_procedure() -> dict:
                         "type": "dismiss",
                         "button": "No",
                         "window": ".*",
-                        "timeout": 15,
+                        "timeout": 20,
                         "optional": True,
                     },
-                    "instruction": "每次启动固定弹出「Would you like to check for updates every time Vensim starts?」，点 No。",
-                    "expect": "提示消失；若该偏好已关闭则不出现。",
+                    "instruction": "每次启动弹出「Check for updates」对话框（问题句 + Yes/No 按钮），点 No。",
+                    "expect": "更新检查提示消失；若该偏好已关闭则不出现。",
                 },
                 {
                     "id": "dismiss_about",
@@ -1018,10 +1281,10 @@ def selftest_procedure() -> dict:
                         "type": "dismiss",
                         "button": "Close",
                         "window": ".*",
-                        "timeout": 15,
+                        "timeout": 20,
                         "optional": True,
                     },
-                    "instruction": "在 About 对话框点 Close。",
+                    "instruction": "在「Vensim Splash」About 窗口点 Close（窗口里有版本、序列号和功能图标）。",
                     "expect": "About 关闭，露出主窗口。",
                 },
                 {
@@ -1034,23 +1297,28 @@ def selftest_procedure() -> dict:
                         "timeout": 3,
                         "optional": True,
                     },
-                    "instruction": "模型目录有 *.3vmfx 自动备份时 Vensim 会问是否打开备份，选 No；没有该提示时跳过。",
+                    "instruction": "模型目录有 *.3vmfx 自动备份时 Vensim 会问是否打开备份，选 No；没有该提示时跳过（该步不截图）。",
                     "expect": "无自动备份提示，或已选 No。",
                 },
                 {
                     "id": "main",
-                    "title": "等待主窗口可操作",
-                    "action": {"type": "wait_window", "window": "Vensim.*:.*:", "timeout": 30},
-                    "instruction": "等待主窗口标题变成「Vensim … : 模型名 : Workbench Variable : 变量」。",
-                    "expect": "主窗口标题含模型名与 Workbench Variable。",
-                    "screenshot": True,
+                    "title": "确认主窗口就绪",
+                    "action": {
+                        "type": "wait_window",
+                        "window": "Vensim.*:.*:",
+                        "expect_title": "Workbench Variable",
+                        "timeout": 30,
+                    },
+                    "instruction": "确认主窗口标题为「Vensim … : 模型名 : Workbench Variable : 变量」。",
+                    "expect": "主窗口标题含 Workbench Variable。",
+                    "screenshot": False,
                 },
                 {
                     "id": "check",
                     "title": "Check Model",
-                    "action": {"type": "check_model"},
-                    "instruction": "按 Ctrl+T（Model > Check Model）。",
-                    "expect": "弹出「Model is OK.」对话框。",
+                    "action": {"type": "check_model", "timeout": 10},
+                    "instruction": "按 Ctrl+T（Model > Check Model），等待「Message from Vensim」结果框。",
+                    "expect": "结果对话框文本含「Model is OK.」。",
                 },
                 {
                     "id": "dismiss_check",
@@ -1062,15 +1330,15 @@ def selftest_procedure() -> dict:
                         "timeout": 8,
                         "optional": True,
                     },
-                    "instruction": "Check Model 结果对话框点 OK。",
+                    "instruction": "结果对话框点 OK（按钮文字匹配，不会误点 Static 文本）。",
                     "expect": "结果框关闭。",
                 },
                 {
                     "id": "units",
                     "title": "Units Check",
-                    "action": {"type": "units_check"},
-                    "instruction": "按 Ctrl+U（Model > Units Check）。",
-                    "expect": "弹出「Units are OK」或单位错误列表。",
+                    "action": {"type": "units_check", "timeout": 10},
+                    "instruction": "按 Ctrl+U（Model > Units Check），等待结果框。",
+                    "expect": "结果对话框文本含「Units are OK」。",
                 },
                 {
                     "id": "dismiss_units",
@@ -1082,21 +1350,22 @@ def selftest_procedure() -> dict:
                         "timeout": 8,
                         "optional": True,
                     },
-                    "instruction": "Units Check 结果对话框点 OK。",
+                    "instruction": "结果对话框点 OK。",
                     "expect": "结果框关闭。",
                 },
                 {
                     "id": "run",
                     "title": "运行仿真",
-                    "action": {"type": "run_simulation"},
-                    "instruction": "按 Ctrl+R（工具栏 Run）。",
-                    "expect": "生成运行结果（current.vdfx / Current 数据集）。",
+                    "action": {"type": "run_simulation", "timeout": 15},
+                    "instruction": "按 Ctrl+R（工具栏 Run）。目录里已有 current.vdfx 时会弹覆盖询问，驱动自动点 Yes。",
+                    "expect": "模型目录出现新的 current.vdfx / *.vdfx。",
+                    "screenshot": False,
                 },
                 {
                     "id": "quit",
                     "title": "退出 Vensim",
                     "action": {"type": "quit"},
-                    "instruction": "按 Alt+F4 关闭主窗口。",
+                    "instruction": "发送 WM_CLOSE 并结束 Vensim 进程（Wine 下 Alt+F4 不可靠）。",
                     "expect": "Vensim 进程退出。",
                     "screenshot": False,
                 },
@@ -1112,41 +1381,75 @@ def command_selftest(args) -> int:
             "未检测到 Vensim 安装；请在装有 Vensim 的 Windows 上用 --vensim-exe 指定可执行文件，"
             "或用 --edition ple|ple+|pro|dss 说明版本。"
         )
+    output_dir = Path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    # 在输出目录里放一份干净的示例模型副本：避免把 current.vdfx / *.3vmfx 写进仓库，也避免旧结果触发覆盖询问
+    work_model = output_dir / "model" / "inventory_zh.mdl"
+    work_model.parent.mkdir(parents=True, exist_ok=True)
+    source_model = SKILL_ROOT / "assets/examples/inventory_zh.mdl"
+    work_model.write_bytes(source_model.read_bytes())
+    for leftover in work_model.parent.glob("current.vdf*"):
+        leftover.unlink(missing_ok=True)
+    for leftover in work_model.parent.glob("*.3vmfx"):
+        leftover.unlink(missing_ok=True)
     procedure = selftest_procedure()
     procedure["steps"][0]["action"].update({"exe": exe} if exe else {})
     from vensim_driver import WindowsDriver
 
-    model_path = SKILL_ROOT / "assets/examples/inventory_zh.mdl"
     driver = WindowsDriver()
     checks = []
     error = None
+    report = None
     try:
         report = run_procedure(
             procedure,
             PROCEDURE_DIR / "selftest.json",
-            args.output_dir,
+            output_dir,
             driver,
-            model_path=model_path,
+            model_path=work_model,
             edition=edition,
             candidate=candidate,
             exe=exe,
         )
         for step in report["screenshots"]:
             usable = step["usable"]
-            status = "PASS" if step["file"] and usable is not False else "WARN"
+            status = "PASS" if step["file"] and usable is True else "FAIL"
             checks.append(
                 {
                     "name": f"step screenshot {step['file']}",
                     "status": status,
-                    "detail": f"{step['width']}×{step['height']}；{step['quality_note']}",
+                    "detail": (
+                        f"{step['width']}×{step['height']}；后端 {step.get('backend')}；"
+                        f"{step['quality_note']}"
+                    ),
                 }
             )
+        manual_doc = json.loads(Path(report["manual"]).read_text(encoding="utf-8"))
+        for step in manual_doc["steps"]:
+            if step["action"]["type"] in {"launch", "run_simulation", "quit"}:
+                checks.append(
+                    {
+                        "name": f"step {step['index']:02d} {step['title']}",
+                        "status": "PASS" if step["status"] == "ok" else "FAIL",
+                        "detail": step.get("action_text") or step.get("error") or "",
+                    }
+                )
     except Exception as exc:  # noqa: BLE001 - 自检要把失败原因原样报告给用户
         error = f"{type(exc).__name__}: {exc}"
     finally:
         if hasattr(driver, "close"):
             driver.close()
-    passed = error is None and all(item["status"] == "PASS" for item in checks)
+    result_file = report.get("result_file") if report else None
+    if report is not None and not report.get("ok", False):
+        error = error or f"{report.get('error')}"
+    passed = (
+        error is None
+        and report is not None
+        and report.get("ok", False)
+        and bool(result_file)
+        and bool(checks)
+        and all(item["status"] == "PASS" for item in checks)
+    )
     selftest = {
         "pass": passed,
         "error": error,
@@ -1154,10 +1457,10 @@ def command_selftest(args) -> int:
         "edition_name": EDITION_NAMES.get(edition, edition),
         "exe": exe,
         "output_dir": str(args.output_dir),
+        "result_file": result_file,
         "checks": checks,
-        "model": str(model_path),
+        "model": str(work_model),
     }
-    output_dir = Path(args.output_dir)
     if output_dir.exists():
         atomic_write(
             output_dir / "selftest_report.json",
@@ -1173,6 +1476,7 @@ def command_selftest(args) -> int:
 
 
 def main_info(argv=None) -> int:
+    configure_stdio()
     parser = argparse.ArgumentParser(
         prog="skill.sh vensim-info", description="检测本机 Vensim 版本与功能门控"
     )
@@ -1183,6 +1487,7 @@ def main_info(argv=None) -> int:
 
 
 def main_capture(argv=None) -> int:
+    configure_stdio()
     parser = argparse.ArgumentParser(
         prog="skill.sh capture", description="截取当前 Vensim 窗口为 PNG（Windows）"
     )
@@ -1193,6 +1498,7 @@ def main_capture(argv=None) -> int:
 
 
 def main_manual(argv=None) -> int:
+    configure_stdio()
     parser = argparse.ArgumentParser(
         prog="skill.sh manual", description="按过程文件驱动 Vensim 并生成操作手册"
     )
@@ -1211,6 +1517,7 @@ def main_manual(argv=None) -> int:
 
 
 def main_selftest(argv=None) -> int:
+    configure_stdio()
     parser = argparse.ArgumentParser(
         prog="skill.sh vensim-selftest", description="真实 Vensim 真机自检并生成小手册"
     )

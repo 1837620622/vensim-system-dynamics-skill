@@ -22,6 +22,7 @@ ROOT_DIR = TOOLS_DIR.parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
+import console  # noqa: E402
 import model_builder  # noqa: E402
 import vensim_autolayout  # noqa: E402
 import vensim_engine  # noqa: E402
@@ -252,6 +253,7 @@ build、cld 有箭头缺极性时退出码为 1，与 check --strict 一致。
 
 
 def main(argv: list[str] | None = None) -> int:
+    console.configure_stdio()
     args = list(sys.argv[1:] if argv is None else argv)
     if not args or args[0].lower() in {"help", "-h", "--help"}:
         print(HELP)

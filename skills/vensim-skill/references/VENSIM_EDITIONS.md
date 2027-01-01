@@ -81,13 +81,13 @@ of the Vensim configurations”，即各版本都没有内置的模型规模上�
 
 1. **卸载注册表键（首选，可缺）**：`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*`、
    `HKLM\SOFTWARE\WOW6432Node\...\Uninstall\*`、`HKCU\SOFTWARE\...\Uninstall\*` 中 `DisplayName` 含 `Vensim` 的项，
-   读取 `DisplayName`、`DisplayVersion`、`InstallLocation`、`DisplayIcon`（Inno Setup 安装包会写入）；
+   读取 `DisplayName`、`DisplayVersion`、`InstallLocation`、`DisplayIcon`（Inno Setup 安装包会写入；现在会真正采集 `DisplayIcon` 并从其目录找 exe）；
 2. **默认安装目录的可执行文件**：`ProgramFiles`、`ProgramFiles(x86)`、`%LOCALAPPDATA%\Programs`、
    `C:\Program Files`、`C:\Program Files (x86)` 下的 `Vensim*` 目录（如 `C:\Program Files\Vensim PLE x64\venPLE64.exe`），
-   以及注册表 `InstallLocation` / `DisplayIcon` 所在目录；匹配 `vensim*.exe`、`Vensim*.exe`、`venPLE*.exe`、`ven*.exe`；
+   以及注册表 `InstallLocation` / `DisplayIcon` 所在目录；匹配 `vensim*.exe`、`Vensim*.exe`、`ven*.exe`、`Ven*.exe`（真实 PLE 11.1 的 `venPLE64.exe` 就靠 `ven*.exe` 命中）；
 3. **可执行文件版本资源**（仅在 Windows 上）：`version.dll` 的 `GetFileVersionInfoSizeW` / `GetFileVersionInfoW` /
    `VerQueryValueW` 读 `VS_FIXEDFILEINFO` FileVersion 与 `StringFileInfo\040904b0` 的 `ProductName`、`ProductVersion`
-   （Wine 下是否可用未在本次纳入验证）；
+   （Wine 11.23 下实测可用：ProductName=`Vensim PLE`，VS_FIXEDFILEINFO 版本 11.1.0.0，字符串 ProductVersion `11,1,0,0` 会规范成 `11.1.0.0`）；
 4. **登记文件 vrf**（`%PUBLIC%\Vensim\PLE\*.vrf`，文件名如 `en11010000.vrf` → 版本 11.1.0）：
    登记块在偏移 `0x3C` 起 0x64 字节：`0..4` 产品代码 LE32（`0x270f`=9999「Academic Use Only」免费学术 PLE，
    `0x63`=99「Limited Time Evaluation」），`4..0x32` 为用户名、`0x32..0x60` 为登记名（均逐字节 −0x26 编码），
@@ -106,41 +106,44 @@ of the Vensim configurations”，即各版本都没有内置的模型规模上�
 - **macOS**：`/Applications`、`~/Applications` 下 `*Vensim*.app` 的 `Contents/Info.plist`
   （`CFBundleShortVersionString`），版本类型取自 app 名。
 - **Linux**：不提供 Vensim，检测结果为空；可以用 `--edition` 做静态门控检查。
-- 显式覆盖：`--edition`、`--vensim-exe` 优先于自动检测。
+- 显式覆盖：`--edition`、`--vensim-exe` 优先于自动检测。`--vensim-exe` 指向的路径即使不在自动检测列表里也会构造成候选（读版本资源与文件名判版本类型），此时 `selected`/`candidates` 与 note 不再自相矛盾；只给 `--vensim-exe` 而文件名/资源判不出版本类型时会明确要求同时给 `--edition`。
 - 输出里的 `observed_on_real_vensim` 字段记录下节实测事实；没有可执行文件但发现 vrf 时 `note` 会写明
   “发现登记文件 … 个（vrf），但没有找到可执行文件”。
 
-## 真机观测（2027-01-01，Wine 11.23 便携前缀内真实 Vensim PLE 11.1.0 x64）
+## 真机观测（2027-01-01，Wine 11.23 + Xvfb 下真实 Vensim PLE 11.1.0 x64 两次独立实跑）
 
-已验证范围：真实 Windows 桌面环境**尚未验证**；以下是 Wine 下的实测（证据在同任务 `handoffs/…-在便携-wine-里解包安装并真实运行-vensim-ple-逐步截图/evidence/`）。
+已验证范围：真实 Windows 桌面环境**尚未验证**；以下是 Wine 下的实测（证据在同任务 `handoffs/` 的两个实跑报告：便携前缀初探与 `…-在真实-vensim-wine-上实跑-skill-的检测-截图-自检并找差/REPORT.md`）。
 
-- **版本与登记**：About 显示 `Vensim PLE Version 11.1.0, Build TK-2026-11-20.561`、`Serial Number: 9999`、
-  `Registered To: Academic Use Only`、`Company: Chuankang`；登记文件 `C:\Users\Public\Vensim\PLE\en11010000.vrf`，
-  产品代码 `0x270f`（学术用途 PLE），序列号字段 magic `0xba4c14c5`。前缀里没有任何 Vensim 注册表键。
-- **About 功能图标与官方矩阵的差异**（逐项核对 `03_about_dialog_accepted.png`）：
-  - 亮起（可用）：SyntheSim、Causal Tracing、Sens2All、XMILE；
-  - 置灰：MCMC、Heart of the System、Kalman filtering、Multi-core、User interfaces、Publish to web、DLL、
-    External functions、ODBC、External data、Optimisation；第一行中间的 R/C 一带被更新提示框遮住，无法辨认；
-  - **差异**：官方对照表把敏感性/Monte Carlo 列为 PLE+ 以上，但 PLE 11.1.0 的 About 里 **Sens2All 图标亮起**；
-    本工具门控仍按官方对照表保守处理（`sensitivity_monte_carlo` 需要 PLE+），不据此对 PLE 放行敏感性/校准。
-    SyntheSim 在官方表 PLE 标可用、About 也亮，一致；其余置灰项与官方表一致。注意任务简报里曾把 SyntheSim
-    算作置灰，实测图标是亮的（以截图为准）。
-- **启动对话框**：每次启动约 4–8 s 后弹出「Would you like to check for updates every time Vensim starts?」
-  （Yes/No，带已勾选的 Check for updates on startup 复选框；点 No 不落盘，下次仍会问）与 About（Close）；
-  模型目录有 `*.3vmfx` 自动备份时打开模型前还会问是否打开备份。`vensim_driver.WindowsDriver.dismiss_dialog`
-  按按钮文字扫描可见顶层窗口点击（不依赖对话框标题）；`selftest.json` / `quickstart_inventory_zh.json`
-  开头依次 `dismiss` No → Close → No，各结果框点 OK（均 `optional: true`，不出现则跳过）。
-- **PLE 上实测可行的操作**：命令行 `venPLE64.exe <model.mdl>` 直接打开模型；Ctrl+T → 「Model is OK.」；
-  Ctrl+U → 「Units are OK」或错误计数（`teacup.mdl` 报 1 个单位错）；Ctrl+R 运行生成 `current.vdfx`；
-  选中变量后点左侧 Causes Strip（实测 1920×1080 下约 (16,395)，随字体/DPI 变化）出堆叠结果图；
-  图窗口 Ctrl+S 存 PNG（226×467）。PLE 不支持 `.cmd`/`.cin`/`.vgd` 脚本，过程模板不含 `command_script`。
-- **中文显示**：安装包自带的 `Vensim Sans SC` 装进 Windows\Fonts 后，草图变量名/菜单/对话框/轴单位正常；
-  屏幕上的图表标题与 Document tool 表格部分中文仍是方块（Vensim 自身不回退中文字体），但图窗口 Ctrl+S
-  保存出的 PNG 中文标题正常。
-- **截图后端**：Wine 下 Windows 侧 `PIL.ImageGrab.grab()` 得到全黑（不可用），`ctypes` 的窗口枚举/消息可用。
-  `capture`/`manual` 截图依次尝试 PrintWindow(`PW_RENDERFULLCONTENT`) → PrintWindow(0) → BitBlt，
-  每次做像素判定，全黑/全同色丢弃并换下一个，全部不可用则该步失败；元数据记 `backend` 与 `attempts`。
-  PrintWindow 在 Wine 下是否可用由另一任务实测，本模块未把验证结果写死：不可用时会自动落到 BitBlt 或如实报错。
+- **版本与登记**：About 显示 `Vensim PLE Version 11.1.0, Build TK-2026-11-20.561`、`Serial Number: 9999`、`Registered To: Academic Use Only`、`Company: Chuankang`；登记文件 `C:\Users\Public\Vensim\PLE\en11010000.vrf`（产品代码 `0x270f`=9999，magic `0xba4c14c5`；另有 cs/en/es/ja/zh 五个语言文件）；首启自动创建 `%APPDATA%\Vensim\venple.ini`（只有 `[vensim]` 段）。前缀里没有任何 Vensim 注册表键；可执行文件是 `C:\Program Files\Vensim PLE x64\venPLE64.exe`（资源 OriginalFilename `Venple.exe`）。
+- **About 功能图标与官方矩阵的差异**（`evidence/08_about_icons_zoom.png` 第二次实跑放大图，第一次报告里对 SyntheSim 的判断以这张为准）：
+  - 亮起（可用）：SyntheSim、Causal Tracing、Reality Check、AI companion、Sens2All、XMILE；
+  - 置灰：Loop analysis、Sim replay、Gaming、Subscripts/Arrays、Sensitivity、External data、Optimisation、MCMC、Heart of the System、Kalman filtering、Multi-core、User interfaces、Publish to web、DLL、External functions、ODBC；
+  - **差异**：
+    - `Loop Identification`（官方对照表 PLE 可用）与 About 的 `Loop analysis`（PLE 11.1 置灰）是否同一功能未核实：矩阵保留 `loop_identification`（PLE 可用，官方表），另增 `loop_analysis`（PLE 不可用，其它版本未核实），并在 `vensim-info` 的 `observed_on_real_vensim.differences_from_chart` 如实标注。
+    - `Sens2All`、`XMILE`、`AI companion` 在 PLE 11.1 About 亮起，但官方对照表未列或把敏感性/Monte Carlo 列为 PLE+ 以上：`sensitivity_monte_carlo` 门控仍按官方表（需要 PLE+），`sens2all`/`xmile`/`ai_companion` 仅如实展示，其它版本归属未核实。
+    - `Sim replay`、`Heart of the System`、`User interfaces`、`External functions`、`ODBC`、`Kalman filtering` 在 About 置灰；矩阵补记这些键（除 Kalman 官方列 Pro/DSS 外，其它版本归属未核实，只用于如实展示，不作为官方承诺）。
+    - SyntheSim、Causal Tracing、Reality Check、Gaming、Subscripts/Arrays、External data、Optimisation、MCMC、Multi-core、Publish to web、DLL 与官方表一致。
+- **启动对话框**：每次启动约 6–9 秒内出现顶层窗口 `Check for updates`（class `#32770`：Static 问题句 + Button `&Yes`/`&No`）、`Vensim Splash`（class `wxWindowNR`，即 About：Button `Check Now`/`Close`/`Check for updates on startup` 复选框）与主窗。`find_window` 默认跳过 Splash/About/消息框和启动初期只叫 `Vensim` 的临时窗，等主窗标题出现 `Workbench Variable`；`dismiss_dialog` 按**按钮文字 + class 含 Button** 的控件匹配（避免像旧版那样把 BM_CLICK 发给 Static `Model is OK.` 而关不掉对话框）；`run_simulation` 在模型目录已有 `current.vdfx` 时自动点掉「Question from Vensim」（覆盖询问）的 Yes，并核对目录里确实出现新的 `.vdfx`。`quit` 发 WM_CLOSE 再结束进程（Wine 下 Alt+F4 与 Ctrl+Q 不可靠）。`simulation_setup`（Ctrl+E）在 PLE 上实测无反应，动作在 PLE/PLE+/Reader 上直接报错（官方 Model Menu：只有 Pro/DSS 有 Simulation Setup）。
+- **PLE 上实测可行的操作**：命令行 `venPLE64.exe <model.mdl>` 直接打开模型（标题 `Vensim® PLE 11.1.0 : <model> : Workbench Variable : <var>`）；Ctrl+T → 「Message from Vensim」对话框 Static `Model is OK.`；Ctrl+U → `Units are OK` 或错误计数；Ctrl+R 在模型同目录生成 `current.vdfx`（6,603 B）与 `<model>.3vmfx`（13,466 B）；点草图变量（1920×1080 最大化下「库存」约 (301,258)）后点左侧 Causes Strip（约 (16,395)）出 `Strip | Causes for 库存` 堆叠图；图窗聚焦后 Ctrl+S → `Save Graph` 保存 PNG（中文标题正常）。PLE 不支持 `.cmd`/`.cin`/`.vgd` 脚本，模板不含 `command_script`。
+- **窗口与截图**：Wine 下 Windows 侧 `PIL.ImageGrab.grab()` 全黑不可用；`PrintWindow(hwnd, hdc, 2 /*PW_RENDERFULLCONTENT*/)` 实测可用（0.089 s，最大化主窗 GetWindowRect `[-4,-4,1924,1084]` = 1928×1088，裁掉外圈 4px 后与 Linux 整屏抓图逐像素相等；flag 0 与 BitBlt 结果也相同）。截图后端依次尝试 PrintWindow(PW_RENDERFULLCONTENT) → PrintWindow(0) → BitBlt，逐张判定：全同色/近全黑、黑像素占比 > 50%（未画完的半成品窗口或被模态框遮挡的目标窗口，例如 67.7% 黑的启动图）、灰度级 < 8、尺寸异常都丢弃换下一个后端；全部不可用则该步失败。`focus()` 只在 `IsIconic`（最小化）时才 SW_RESTORE，已最大化/正常窗口只 SW_SHOW + BringWindowToTop + SetForegroundWindow（旧版 SW_RESTORE 会把 1928×1088 主窗缩回 800×600）。
+- **中文显示**：安装包自带 `Vensim Sans SC` 装进 Windows\Fonts 后草图变量名/菜单/对话框/轴单位正常；屏幕上图表标题部分中文是方块（Vensim 自身不回退中文字体），但图窗 Ctrl+S 保存出的 PNG 中文标题正常。
+
+## 能力矩阵补充键（About 实测，2027-01-01）
+
+`FEATURES` 在原官方对照表之外补充了以下键（`vensim-info` 会列出），除标注官方依据的外，版本归属未核实，只作如实展示，不作为对其它版本的承诺：
+
+| 键 | 中文 | PLE 11.1 About | 矩阵支持版本 | 说明 |
+| --- | --- | --- | --- | --- |
+| `xmile` | XMILE 导入导出 | 亮 | 全部（未核实） | 官方表未列，仅按 PLE About 实测 |
+| `ai_companion` | AI companion | 亮 | 全部（未核实） | 官方表未列，11.1 新增 |
+| `sens2all` | Sens2All | 亮 | 全部（未核实） | 门控仍按官方表，不用它放行敏感性/校准 |
+| `loop_analysis` | Loop analysis（About 图标） | 置灰 | pro/dss（未核实） | 与 `loop_identification` 区分，是否同一功能未核实 |
+| `sim_replay` | Sim replay | 置灰 | pro/dss（未核实） | |
+| `heart_of_system` | Heart of the System | 置灰 | pro/dss（未核实） | |
+| `kalman_filtering` | Kalman filtering | 置灰 | pro/dss/reader（官方表 Pro/DSS） | 与官方对照表一致 |
+| `user_interfaces` | User interfaces | 置灰 | pro/dss（未核实） | |
+| `external_functions` | External functions | 置灰 | dss（未核实） | 文档表把外部函数列为 DSS 能力 |
+| `odbc` | ODBC | 置灰 | dss（未核实） | 文档表把 ODBC 列为 DSS 能力 |
 
 ## 来源链接
 

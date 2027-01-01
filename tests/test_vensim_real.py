@@ -149,15 +149,28 @@ def test_edition_from_text_recognizes_venple64_and_observed_facts():
 
 
 class ScriptedDriver(vensim_driver.BaseDriver):
-    def __init__(self, missing_buttons=(), black_screenshot=False):
+    def __init__(
+        self,
+        missing_buttons=(),
+        black_screenshot=False,
+        within_screen=True,
+        message_texts=(),
+        model_path=None,
+    ):
         self.calls = []
         self.window = 100
         self.dialog = 200
         self.missing_buttons = set(missing_buttons)
         self.black_screenshot = black_screenshot
+        self.within_screen = within_screen
+        self.message_texts = list(message_texts) or ["Model is OK.", "Units are OK"]
+        self.model_path = model_path
+        self.shot_count = 0
 
     def launch(self, exe, args=()):
         self.calls.append(("launch", str(exe), list(args)))
+        if args and str(args[0]).lower().endswith(".mdl"):
+            self.model_path = str(args[0])
 
     def wait_window(self, pattern, timeout=30.0):
         self.calls.append(("wait_window", pattern))
@@ -168,9 +181,14 @@ class ScriptedDriver(vensim_driver.BaseDriver):
 
     def hotkey(self, keys):
         self.calls.append(("hotkey", keys))
+        if keys == "ctrl+r" and self.model_path:
+            target = Path(self.model_path).parent / "current.vdfx"
+            target.write_bytes(b"fake vdfx " + str(self.shot_count).encode())
 
     def type_text(self, text):
         self.calls.append(("type_text", text))
+        if str(text).lower().endswith(".mdl"):
+            self.model_path = str(text)
 
     def click_button(self, window_pattern, label):
         self.calls.append(("click_button", window_pattern, label))
@@ -181,6 +199,23 @@ class ScriptedDriver(vensim_driver.BaseDriver):
             return None
         return {"hwnd": self.dialog, "title": "模拟对话框", "button": button_label}
 
+    def wait_message_dialog(self, timeout=8.0):
+        self.calls.append(("wait_message_dialog", timeout))
+        if not self.message_texts:
+            return None
+        return {
+            "hwnd": self.dialog,
+            "title": "Message from Vensim",
+            "texts": [self.message_texts.pop(0)],
+        }
+
+    def window_title(self, window):
+        return "Vensim PLE 11.1.0 : inventory_zh.mdl : Workbench Variable : 库存"
+
+    def close_window(self, window, timeout=3.0):
+        self.calls.append(("close_window", window))
+        return True
+
     def click_at(self, x, y):
         self.calls.append(("click_at", x, y))
 
@@ -188,19 +223,23 @@ class ScriptedDriver(vensim_driver.BaseDriver):
         from PIL import Image
 
         self.calls.append(("screenshot", str(path), window))
-        image = (
-            Image.new("L", (40, 30), 0)
-            if self.black_screenshot
-            else Image.linear_gradient("L").resize((40, 30))
-        )
+        self.shot_count += 1
+        if self.black_screenshot:
+            image = Image.new("L", (80, 60), 0)
+        else:
+            # 每次偏移一点，模拟不同步骤画面不同（避免触发相邻截图 SHA 相同检查）
+            base = Image.linear_gradient("L").resize((80, 60))
+            image = base.point(lambda value, offset=self.shot_count: (value + offset * 23) % 256)
         image.save(path, format="PNG")
-        width, height = 40, 30
+        width, height = 80, 60
         return {
             "path": str(path),
             "width": width,
             "height": height,
             "backend": "fake",
             "attempts": [{"backend": "fake", "ok": not self.black_screenshot, "reason": "模拟"}],
+            "within_screen": self.within_screen,
+            "screen": [1920, 1080],
         }
 
     def wait(self, seconds):
@@ -211,7 +250,10 @@ class ScriptedDriver(vensim_driver.BaseDriver):
 
 
 def _procedure(tmp_path, steps):
-    data = {"schema": 1, "title": "测试", "model": str(MODEL), "steps": steps}
+    model = tmp_path / "model_copy.mdl"
+    if not model.exists():
+        model.write_bytes(MODEL.read_bytes())
+    data = {"schema": 1, "title": "测试", "model": str(model), "steps": steps}
     path = tmp_path / "proc.json"
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     return vensim_manual.load_procedure(path), path
@@ -249,9 +291,9 @@ def test_launch_model_placeholder_dismiss_and_click_at(tmp_path):
     assert launch[2] == [str(MODEL)]  # {model} 占位符替换为模型路径
     assert any(call[0] == "dismiss_dialog" and call[1] == "No" for call in calls)
     assert ("click_at", 16, 395) in calls
-    # dismiss 步骤的截图抓的是对话框句柄，之后回到主窗口
+    # 点击对话框后截图抓主窗口（对话框已关闭）；对话框证据由点按钮前的状态与截图记录体现
     shots = [call[2] for call in calls if call[0] == "screenshot"]
-    assert shots == [driver.window, driver.dialog, driver.window, driver.window]
+    assert shots == [driver.window] * 4
     manual = json.loads((out / "manual.json").read_text(encoding="utf-8"))
     dismiss_step = next(step for step in manual["steps"] if step["id"] == "no")
     assert "No" in dismiss_step["action_text"]
@@ -293,17 +335,17 @@ def test_dismiss_optional_skips_and_required_times_out(tmp_path):
         ],
     )
     driver = ScriptedDriver(missing_buttons={"Close"})
-    with pytest.raises(vensim_driver.StepFailed, match="超时"):
-        vensim_manual.run_procedure(
-            required,
-            path2,
-            tmp_path / "req_out",
-            driver,
-            model_path=MODEL,
-            edition="ple",
-            exe="C:/Vensim/venPLE64.exe",
-            log=lambda *_: None,
-        )
+    result = vensim_manual.run_procedure(
+        required,
+        path2,
+        tmp_path / "req_out",
+        driver,
+        model_path=MODEL,
+        edition="ple",
+        exe="C:/Vensim/venPLE64.exe",
+        log=lambda *_: None,
+    )
+    assert result["ok"] is False and result["failed_step"] == 2 and "超时" in result["error"]
 
 
 def test_black_screenshot_fails_the_step_not_silently_passes(tmp_path):
@@ -317,18 +359,21 @@ def test_black_screenshot_fails_the_step_not_silently_passes(tmp_path):
     )
     driver = ScriptedDriver(black_screenshot=True)
     out = tmp_path / "black"
-    with pytest.raises(vensim_driver.StepFailed, match="全黑或全同色"):
-        vensim_manual.run_procedure(
-            procedure,
-            path,
-            out,
-            driver,
-            model_path=MODEL,
-            edition="ple",
-            exe="C:/Vensim/venPLE64.exe",
-            log=lambda *_: None,
-        )
-    assert not (out / "manual.md").exists()
+    report = vensim_manual.run_procedure(
+        procedure,
+        path,
+        out,
+        driver,
+        model_path=MODEL,
+        edition="ple",
+        exe="C:/Vensim/venPLE64.exe",
+        log=lambda *_: None,
+    )
+    assert report["ok"] is False and "全黑或全同色" in report["error"]
+    manual = json.loads((out / "manual.json").read_text(encoding="utf-8"))
+    assert manual["ok"] is False and manual["steps"][0]["status"] == "failed"
+    markdown = (out / "manual.md").read_text(encoding="utf-8")
+    assert "本手册有失败步骤" in markdown and "（失败）" in markdown
 
 
 def test_procedure_validation_rejects_bad_dismiss_and_click_at(tmp_path):
@@ -388,12 +433,14 @@ def test_selftest_procedure_reflects_observed_startup_dialogs():
     kinds = [step["action"]["type"] for step in procedure["steps"]]
     assert kinds.count("dismiss") == 5
     assert procedure["steps"][0]["action"]["args"] == ["{model}"]
+    assert procedure["steps"][0]["action"]["window"] == "Vensim.*:.*:"
     buttons = [
         step["action"]["button"]
         for step in procedure["steps"]
         if step["action"]["type"] == "dismiss"
     ]
     assert buttons == ["No", "Close", "No", "OK", "OK"]
+    assert any(step["action"].get("expect_title") for step in procedure["steps"])
     assert "command_script" not in kinds
     quickstart = vensim_manual.load_procedure(
         SKILL / "assets/procedures/quickstart_inventory_zh.json"
@@ -403,3 +450,57 @@ def test_selftest_procedure_reflects_observed_startup_dialogs():
         step["action"]["type"] == "click_at" and "Causes Strip" in step["instruction"]
         for step in quickstart["steps"]
     )
+
+
+def test_screenshot_quality_checks_png_readback_size_and_uniform(tmp_path):
+    pytest.importorskip("PIL")
+    from PIL import Image
+    from vensim_manual import _screenshot_quality
+
+    good = tmp_path / "good.png"
+    Image.linear_gradient("L").resize((80, 60)).save(good)
+    quality = _screenshot_quality(good)
+    assert quality["usable"] is True and (quality["width"], quality["height"]) == (80, 60)
+    tiny = tmp_path / "tiny.png"
+    Image.new("RGB", (16, 16), (255, 255, 255)).save(tiny)
+    small = _screenshot_quality(tiny)
+    assert small["usable"] is False and "尺寸不合理" in small["message"]
+    uniform = tmp_path / "uniform.png"
+    Image.new("RGB", (64, 64), (255, 255, 255)).save(uniform)
+    assert _screenshot_quality(uniform)["usable"] is False
+    corrupt = tmp_path / "corrupt.png"
+    corrupt.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 60)
+    assert _screenshot_quality(corrupt)["usable"] is False
+
+
+def test_capture_and_manual_reject_out_of_screen_window(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("PIL")
+    import skill_cli
+
+    procedure, path = _procedure(
+        tmp_path,
+        [
+            {"id": "launch", "action": {"type": "launch"}},
+            {"id": "run", "action": {"type": "run_simulation"}},
+        ],
+    )
+    driver = ScriptedDriver(within_screen=False)
+    report = vensim_manual.run_procedure(
+        procedure,
+        path,
+        tmp_path / "out",
+        driver,
+        model_path=MODEL,
+        edition="ple",
+        exe="C:/Vensim/venPLE64.exe",
+        log=lambda *_: None,
+    )
+    assert report["ok"] is False and "越界" in report["error"]
+    # 黑图通过 CLI capture 入口必须失败（退出码 2），不能产出成功报告
+    monkeypatch.setattr(
+        vensim_driver,
+        "WindowsDriver",
+        lambda *args, **kwargs: ScriptedDriver(black_screenshot=True),
+    )
+    assert skill_cli.main(["capture", "--output", str(tmp_path / "cap.png")]) == 2
+    assert "截图" in capsys.readouterr().err

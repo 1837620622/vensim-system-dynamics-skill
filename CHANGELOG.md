@@ -2,6 +2,21 @@
 
 ## 2.9.0
 
+### 真机实跑缺陷修复（P0/P1）、多视图与影子默认、4K 默认（2027-01-01 复核补充）
+
+真实 Vensim PLE 11.1.0（Wine 11.23 + Xvfb）实跑抓出的缺陷全部修复：
+- **exe 检测**：`_find_exe_in_dir` 增加 `ven*.exe`/`Ven*.exe`（命中真实 `venPLE64.exe`）；`_windows_registry_entries` 真正读 `DisplayIcon`；`--vensim-exe` 单独给出或不在检测列表时构造 explicit 候选（读版本资源与文件名判版本），不再与 note 自相矛盾，判不出时明确要求同时给 `--edition`；`version.dll` 的逗号版本 `11,1,0,0` 规范成 `11.1.0.0`（新增 `normalize_version_text`）；vrf 解析仍作辅助登记信息。
+- **cp1252 管道中文输出**：新增 `console.configure_stdio()`，`skill_cli.main` 与 `vensim-info`/`capture`/`manual`/`vensim-selftest` 入口统一把 stdout/stderr 重配为 UTF-8，Windows/Wine 管道不再 `charmap` 崩溃。
+- **selftest/manual 假阳性**：`find_window` 默认跳过 `Vensim Splash`/`Check for updates`/消息框/临时 `Vensim` 窗口；`dismiss_dialog` 与 `click_button` 只在 class 含 `Button` 的控件里按文字匹配（精确优先），不会把 BM_CLICK 发给 Static `Model is OK.`；`check_model`/`units_check` 等待结果对话框、读取 Static 文本并核对 `Model is OK`/`Units are OK`（不符即失败）；`run_simulation` 自动处理覆盖询问 Yes 并核对模型目录出现新的 `.vdfx/.vdf`；`wait_window` 支持 `expect_title`（如 Workbench Variable）；相邻截图 SHA 相同、黑像素占比 > 50%、灰度级 < 8、PNG 读不回、窗口越界都判失败；`run_procedure` 步骤失败如实写入 `manual.json`/`manual.md`（status failed + 原因，后续 skipped，`ok:false`，`manual` 退出码 1）；`vensim-selftest` 在输出目录复制干净模型运行，不污染仓库。
+- **focus**：只在 `IsIconic`（最小化）时 SW_RESTORE，已最大化/正常窗口只 SW_SHOW + BringWindowToTop + SetForegroundWindow，不再把 1928×1088 主窗缩回 800×600。
+- **PrintWindow**：记录 Wine 实测结论（flag 2 可用，与整屏抓图一致）；黑像素占比/灰度级纳入质量判定。
+- **退出与 Ctrl+E**：`quit` 改为 WM_CLOSE + 结束进程（`close_window`）；`simulation_setup` 在 PLE/PLE+/Reader 上直接报错（官方只有 Pro/DSS，PLE 上 Ctrl+E 实测无反应）；自检/快速上手过程重写为实测 PLE 序列（带窗口标题与结果文本断言、运行结果文件断言；快速上手 13 步、自检 11 步）。
+- **能力矩阵**：补记 About 实测键 `xmile`、`ai_companion`、`sens2all`、`loop_analysis`、`sim_replay`、`heart_of_system`、`kalman_filtering`、`user_interfaces`、`external_functions`、`odbc`，并更新 `WINE_OBSERVED`（SyntheSim/Causal Tracing/Reality Check/AI companion/Sens2All/XMILE 亮；Loop analysis 置灰，与官方表 Loop Identification 的区别如实标注；未核实项明确写“未核实”）。
+- **多视图组织与耦合**：`SKILL.md` 新增两种建模组织方式（单视图 / 单 MDL 多视图，需求未说明先向使用者确认）与量化默认（≤ ~25–30 变量或单一主题单视图；> 30 变量或 ≥3 子系统多视图，每视图 6–40 定义变量、总览 ≤ 8 板块；不塞互不耦合的独立模型）；`NOTATION.md` 增第七、八节并附 Ventana 官方页 / Sterman (2000) / AnyLogic / 论坛来源；`diagnose` 新增 `sections.views`：各视图规模、跨视图影子接口清单（哪个视图定义、哪些视图引用）、耦合分量，新增 issue `disconnected_components`（info，建议拆独立 .mdl）、`single_view_large`、`fragmented_view`、`empty_view`、`view_too_large`、`orphan_shadow`、`shadow_inward_arrow`、`shadow_label_spacing`、`hidden_shadow`（warning）；新增 `tests/test_multiview.py`（3 视图耦合模型构建 → diagnose 接口/无隐藏影子 → 逐视图 4K 预览 + 总览，无 `< ` / ` >`；隐藏影子警告；独立分量提示）。
+- **影子变量默认显示**：`shadow_visibility` 默认由 `orphan` 改为 `preserve`（常规模型与科研图一律显示影子变量，拥挤时调整子系统划分而不是隐藏；只有用户明确要求逐步展开演示时才隐藏并注明 PLE 不支持 Hide）；`APPEARANCE.md`、`NOTATION.md`、`SKILL.md` 同步。
+- **4K 默认**：`goal` 的 `outputs.sizes` 默认 `["4k"]`、`styles` 默认 `["report"]`；`SKILL.md` 引导 Agent 调用 `graph`/`compare`/`plot-data` 默认传 `--size 4k --style report`（CLI 自身 `--size` 默认保留旧兼容并在测试/文档说明）；沙箱冒烟相位图/小多图改 4K 导出并断言 3840×2160；复核样张全部按 4K 重新生成（default/plain/report 折线、相位、小多图、复杂结构图 3840×2160，3 视图总览 2160×3840）并附 PIL 读回尺寸、留白与 SHA-256。
+- **测试**：新增 `tests/test_p0_fixes.py`（cp1252 管道、显式 exe/版本规范化、About 矩阵、focus 不缩小、Button 类匹配、跳过 Splash、黑像素 > 50% 拒绝、连续同图/结果文本不符/无 .vdfx 失败、覆盖询问 Yes、WM_CLOSE 退出、PLE 下 Ctrl+E 门控、goal 默认 4K report）与 `tests/test_multiview.py`；`tests/test_sandbox_smoke.py` 覆盖 4K 相位/小多图；全套本地 4xx 项通过。
+
 真机实测并入（2027-01-01，Wine 11.23 便携前缀内真实 Vensim PLE 11.1.0 x64）
 - `vensim-info` 不再依赖 Windows 卸载注册表键：注册表缺失时继续查 Program Files / Program Files (x86) / %LOCALAPPDATA%\\Programs 下 Vensim* 目录的 `ven*.exe`（含 `venPLE64.exe`），新增登记文件 vrf 解析（偏移 0x3C 产品代码 0x270f=Academic Use Only / 0x63=Limited Time Evaluation、序列号、用户名、登记名、Fletcher 式校验值、PLE magic 0xba4c14c5、文件名版本 11.1.0）、`%APPDATA%\\Vensim\\venple.ini` 只读解析；版判不出时用有效 vrf 产品代码回退判 `ple`（edition_source=vrf_product_code），候选带 `registration`；输出增加 `vrfs`、`venple_ini`、`observed_on_real_vensim`（About 图标实测与官方矩阵差异，如 Sens2All 在 PLE About 亮起但门控仍按官方表）。
 - 驱动新增 `dismiss_dialog`（按按钮文字扫描可见顶层窗口用 BM_CLICK 点击，不依赖对话框标题）与 `click_at`（屏幕坐标单击，用于 Causes Strip 等工具栏图标）；`launch.args` 支持 `{model}` 占位符（实测 `venPLE64.exe <model.mdl>` 直接打开模型）。
@@ -9,6 +24,11 @@
 - 截图后端：`save_usable_image` 按 PrintWindow(PW_RENDERFULLCONTENT) → PrintWindow(0) → BitBlt 逐个尝试并做像素判定，全黑/全同色丢弃换下一个，全部不可用则抛 DriverError；`manual` 运行中任一步截图判定不可用即 `StepFailed`（全黑不当成功结果），`manual.json` 与 `capture` 输出记 `backend` 与 `attempts`。
 - 文档：VENSIM_EDITIONS.md 重写检测来源并新增真机观测节（About 图标与官方矩阵差异、启动对话框时序、PLE 可行操作、中文字体与 PNG 导出观察）；SMOKE_WINDOWS.md、README 中英、procedures/README.md 同步“已在 Wine 下真实 Vensim PLE 11.1.0 验证 / 真实 Windows 桌面尚未验证”。
 - 新增 `tests/test_vensim_real.py`（13 项：vrf 解析-有效/占位/过短、venple.ini、无注册表回退与 vrf 版本、启动对话框 dismiss 可选/必需超时、`{model}` 占位符、click_at、全黑截图失败、后端回退、自检过程与实测步骤一致）。
+
+### 双层架构与两档冒烟（复核补充，随 2.9.0 提交）
+- 文档（README 中英、SKILL.md、SMOKE_WINDOWS.md）写明双层架构与三行运行方式表：日常主路径（AI 沙箱，纯 Python 建模/诊断/仿真/全部出图与报告，零 GUI 依赖）；GitHub Actions（只做冒烟测试与跨平台兼容性回归）；验证与真实软件截图（仅两种方案：本地 Windows / macOS 电脑；云 Linux + Wine）。真机层失败不阻断主流程。
+- 截图强校验：`_screenshot_quality` 新增 PNG 完整性（Pillow verify + 重新打开读回全部像素）、尺寸合理性（32–30000 像素）、全黑/全同色判定；驱动 screenshot 增加窗口矩形是否在虚拟屏幕内的 `within_screen` 与 `screen` 元数据；`manual`/`capture` 遇到截图不可用、PNG 读不回或窗口越界直接失败（不产出成功报告）。
+- 新增 `tests/test_sandbox_smoke.py`（沙箱冒烟，默认 CI 必跑）：goal → 建模 → diagnose → simulate（JSON+长表）→ 1080p 三风格/4K/相位/小多图/结构图 PNG，并以像素/几何读回断言留白、图例不压线、每条曲线单个编号、相位等比例、配色一致、渲染文本无 `< ` / ` >`；`tests/test_vensim_real.py` 补截图强校验与越界/黑图失败用例（共 15 项）。
 
 目标驱动流程
 - 新命令 `goal run goal.json --output-dir DIR [--resume] [--check]`（别名 `vensim-goal`）：按目标规格顺序执行确定性阶段 plan → model → validate → calibrate（可选）→ study → export → manual（可选）→ report，每阶段有产物与通过判据（`goal_summary.json` 的 `stages.*.checks`），失败即停并保留已完成产物，`--resume` 在目标规格与输入未变时复用已通过阶段。

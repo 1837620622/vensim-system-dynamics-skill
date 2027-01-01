@@ -88,7 +88,7 @@ Vensim 官方说明：视图像书的各页，每个视图讲模型的一部分�
 | `node_positions` | `{变量名: [x, y]}`，人工固定个别变量，其他变量绕开它 |
 | `lock_node_names` / `lock_object_ids` | 锁定变量（按名字或按对象 ID，后者适合同名影子） |
 | `split_shadows` / `max_shadow_splits` | natural 是否用影子消除必然交叉（默认开启，最多 6 处） |
-| `shadow_visibility` | `orphan`（默认，隐藏没有连线的重复影子）、`all`、`preserve` |
+| `shadow_visibility` | `preserve`（默认，影子变量一律显示，符合 SKILL.md 与 NOTATION.md 的默认规则）、`orphan`（只隐藏没有连线的重复影子，旧默认，仅显式指定时使用）、`all`（显式强隐藏，只用于逐步展开演示） |
 | `seed` | 退火随机种子，同一输入同一种子结果相同 |
 | `max_allowed_crossings` | 允许保留的交叉数，默认 0 |
 

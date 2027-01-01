@@ -1,4 +1,21 @@
-# 在 GitHub Actions 的 Windows 主机上做真实 Vensim 冒烟测试（可选）
+# 冒烟测试与真机验证
+
+日常主路径（AI 沙箱，纯 Python 出图与仿真）不需要本文件；本文件只管两档冒烟与真实 Vensim 验证。
+
+| 场景 | 做什么 | 依赖 |
+| --- | --- | --- |
+| 日常主路径（AI 沙箱） | 纯 Python 完成建模、诊断、仿真与全部出图/报告，无需桌面软件 | Python 3.10+；可选 matplotlib/PySD/SciPy；无显示环境 |
+| GitHub Actions | 只负责冒烟测试与跨平台兼容性回归（`Validate skill` 全平台必跑；本文件的真机冒烟 workflow 需密钥 `VENSIM_PLE_SETUP_URL`，缺失时标记 skipped） | 仓库 CI |
+| 验证与真实软件截图 | 仅两种方案：① 本地 Windows / macOS 电脑；② 云 Linux + Wine | 该环境里安装的 Vensim；按需显式运行 |
+
+## 两档冒烟测试
+
+| 档位 | 在哪里跑 | 覆盖内容 | 通过标准 |
+| --- | --- | --- | --- |
+| 沙箱冒烟 | 默认 CI（Ubuntu/macOS/Windows），`tests/test_sandbox_smoke.py` 与 `tests/test_plot_quality.py` | goal → 建模 → diagnose → simulate（JSON + 长表）→ Python 出图（1080p 三风格、4K、相位、小多图、结构图 PNG）；断言空白占比、图例不压线、每条曲线单个编号、相位等比例、配色一致、渲染文本无 `< ` / ` >` | 全部断言通过（无需 Vensim/桌面） |
+| 真机/截图冒烟 | Windows Actions（本文件 workflow）或本地 Windows / macOS 或云 Linux + Wine：`vensim-selftest`/`capture`/`manual` | `vensim-info` 检测（含无注册表时的 vrf/目录回退）、启动弹窗清理（No/Close/No、OK）、capture 截图非全黑且尺寸合理不越界、PNG 被 Pillow 读回、记录截图后端（`backend`/`attempts`） | 各步截图 `usable: true` 且步骤检查全通过；无 `VENSIM_PLE_SETUP_URL` 时明确记 `skipped`（退出 0 但不伪装通过）；无交互桌面的主机上截图全黑会如实失败 |
+
+## 在 GitHub Actions 的 Windows 主机上用真实 Vensim 做冒烟（可选）
 
 仓库提供一个手动触发的冒烟脚本 `tools/ci_smoke_windows.py`，用**官方 Vensim PLE 安装包**在
 GitHub Actions 的 `windows-latest` 主机上验证 `vensim-info`、`vensim-selftest`（打开示例模型、
@@ -45,13 +62,16 @@ Check Model、Units Check、仿真、截图）和手册生成。它是可选的�
   按按钮文字（No / Close / OK）依次点掉，全部 `optional: true`（不出现则跳过）。
 - 命令行 `venPLE64.exe <model.mdl>` 直接打开模型；Ctrl+T → 「Model is OK.」；Ctrl+U → 「Units are OK」或错误计数；
   Ctrl+R 运行生成 `current.vdfx`；选中变量后点左侧 Causes Strip 出堆叠结果图；图窗口 Ctrl+S 存 PNG。
-- 截图后端：Windows 侧 `PIL.ImageGrab.grab()` 在 Wine 下是全黑（不用它）；`capture`/`manual` 依次尝试
-  PrintWindow(PW_RENDERFULLCONTENT) → PrintWindow(0) → BitBlt，每次做像素判定，全黑/全同色丢弃，全部不可用则该步失败
-  （不会把全黑图当成功截图）；元数据记 `backend` 与 `attempts`。
+- 截图后端：Windows 侧 `PIL.ImageGrab.grab()` 在 Wine 下是全黑（不用它）；`PrintWindow(hwnd, hdc, 2)` 在 Wine 11.23 实测可用
+  （1928×1088，与整屏抓取裁 4px 边框后逐像素相等）。`capture`/`manual` 依次尝试 PrintWindow(PW_RENDERFULLCONTENT) →
+  PrintWindow(0) → BitBlt，每次做像素判定：全同色/近全黑、黑像素占比 > 50%、灰度级 < 8、尺寸异常都丢弃，全部不可用则该步失败；
+  元数据记 `backend`、`attempts`、`black_fraction`。`manual` 还要求相邻截图 SHA 不同、PNG 可被 Pillow 重新读回、窗口不越界。
+- `vensim-selftest` 的硬性校验：主窗标题含 `Workbench Variable`、Check/Units 结果框文本匹配 `Model is OK.`/`Units are OK`、
+  Ctrl+R 后模型目录出现新的 `.vdfx`、目录已有结果时自动点掉覆盖询问 Yes、退出用 WM_CLOSE；任何一步失败都记入手册并返回非零。
 - 因此：GitHub Actions 的 `windows-latest` 主机没有交互桌面时，截图很可能全黑——`vensim-selftest` 会如实失败
   并在 `smoke_report.json` / `selftest_report.json` 里给出原因（这是预期行为，不是脚本误报）。真实桌面上的截图需在
   带桌面的 Windows（或 Wine+Xvfb）上用 `vensim-selftest` / `manual` 核对。
-- PLE 不支持 `.cmd`/`.cin`/`.vgd` 脚本（仅 DSS），自检与快速上手过程只用键盘/工具操作。
+- PLE 不支持 `.cmd`/`.cin`/`.vgd` 脚本（仅 DSS），也不支持 Ctrl+E（Simulation Setup 只有 Pro/DSS 有），自检与快速上手过程只用键盘/工具操作。
 
 ## 结果怎么读
 

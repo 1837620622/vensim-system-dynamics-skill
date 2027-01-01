@@ -2,7 +2,7 @@
   "schema": 1,
   "title": "Vensim 自检（vensim-skill）",
   "subtitle": "启动并打开示例 → 关闭启动对话框 → Check Model → Units Check → 仿真 → 退出",
-  "description": "由 vensim-selftest 生成的真机冒烟手册。按真实 Vensim PLE 11.1.0 上实测的操作顺序编写：命令行带模型路径直接打开；每次启动先关更新检查提示（No）与 About（Close）；Ctrl+T / Ctrl+U / Ctrl+R。只用到键盘操作，PLE 就能跑（命令脚本仅 DSS，不在此过程里）。",
+  "description": "由 vensim-selftest 生成的真机冒烟手册。按真实 Vensim PLE 11.1.0（Wine 实测）的操作顺序编写：命令行带模型路径直接打开；每次启动先关更新检查提示（No）与 About（Close）、自动备份提示（如有）；Ctrl+T 后读取结果框文本「Model is OK.」；Ctrl+U 同理；Ctrl+R 后核对模型目录生成新的 .vdfx；只用到键盘操作，PLE 就能跑（命令脚本仅 DSS，不在此过程里）。",
   "author": "vensim-skill",
   "model": "assets/examples/inventory_zh.mdl",
   "steps": [
@@ -11,12 +11,15 @@
       "title": "启动 Vensim 并打开示例模型",
       "action": {
         "type": "launch",
+        "window": "Vensim.*:.*:",
+        "timeout": 50,
         "args": [
           "{model}"
         ]
       },
-      "instruction": "启动本机 Vensim；命令行参数直接带上示例模型路径（实测 venPLE64.exe <model.mdl> 可直接打开）。",
-      "expect": "出现 Vensim 主窗口；约 4–8 秒后弹出更新检查提示与 About 窗口。",
+      "instruction": "启动本机 Vensim，命令行参数直接带上示例模型路径（实测 venPLE64.exe <model.mdl> 可直接打开；主窗标题变成「Vensim … : 模型名 : Workbench Variable : 变量」）。",
+      "expect": "出现标题含模型名与 Workbench Variable 的主窗口；约 6–9 秒内弹出更新检查提示与 About 窗口。",
+      "screenshot": false,
       "requires": []
     },
     {
@@ -26,11 +29,11 @@
         "type": "dismiss",
         "button": "No",
         "window": ".*",
-        "timeout": 15,
+        "timeout": 20,
         "optional": true
       },
-      "instruction": "每次启动固定弹出「Would you like to check for updates every time Vensim starts?」，点 No。",
-      "expect": "提示消失；若该偏好已关闭则不出现。",
+      "instruction": "每次启动弹出「Check for updates」对话框（问题句 + Yes/No 按钮），点 No。",
+      "expect": "更新检查提示消失；若该偏好已关闭则不出现。",
       "requires": []
     },
     {
@@ -40,10 +43,10 @@
         "type": "dismiss",
         "button": "Close",
         "window": ".*",
-        "timeout": 15,
+        "timeout": 20,
         "optional": true
       },
-      "instruction": "在 About 对话框点 Close。",
+      "instruction": "在「Vensim Splash」About 窗口点 Close（窗口里有版本、序列号和功能图标）。",
       "expect": "About 关闭，露出主窗口。",
       "requires": []
     },
@@ -57,31 +60,33 @@
         "timeout": 3,
         "optional": true
       },
-      "instruction": "模型目录有 *.3vmfx 自动备份时 Vensim 会问是否打开备份，选 No；没有该提示时跳过。",
+      "instruction": "模型目录有 *.3vmfx 自动备份时 Vensim 会问是否打开备份，选 No；没有该提示时跳过（该步不截图）。",
       "expect": "无自动备份提示，或已选 No。",
       "requires": []
     },
     {
       "id": "main",
-      "title": "等待主窗口可操作",
+      "title": "确认主窗口就绪",
       "action": {
         "type": "wait_window",
         "window": "Vensim.*:.*:",
+        "expect_title": "Workbench Variable",
         "timeout": 30
       },
-      "instruction": "等待主窗口标题变成「Vensim … : 模型名 : Workbench Variable : 变量」。",
-      "expect": "主窗口标题含模型名与 Workbench Variable。",
-      "screenshot": true,
+      "instruction": "确认主窗口标题为「Vensim … : 模型名 : Workbench Variable : 变量」。",
+      "expect": "主窗口标题含 Workbench Variable。",
+      "screenshot": false,
       "requires": []
     },
     {
       "id": "check",
       "title": "Check Model",
       "action": {
-        "type": "check_model"
+        "type": "check_model",
+        "timeout": 10
       },
-      "instruction": "按 Ctrl+T（Model > Check Model）。",
-      "expect": "弹出「Model is OK.」对话框。",
+      "instruction": "按 Ctrl+T（Model > Check Model），等待「Message from Vensim」结果框。",
+      "expect": "结果对话框文本含「Model is OK.」。",
       "requires": []
     },
     {
@@ -94,7 +99,7 @@
         "timeout": 8,
         "optional": true
       },
-      "instruction": "Check Model 结果对话框点 OK。",
+      "instruction": "结果对话框点 OK（按钮文字匹配，不会误点 Static 文本）。",
       "expect": "结果框关闭。",
       "requires": []
     },
@@ -102,10 +107,11 @@
       "id": "units",
       "title": "Units Check",
       "action": {
-        "type": "units_check"
+        "type": "units_check",
+        "timeout": 10
       },
-      "instruction": "按 Ctrl+U（Model > Units Check）。",
-      "expect": "弹出「Units are OK」或单位错误列表。",
+      "instruction": "按 Ctrl+U（Model > Units Check），等待结果框。",
+      "expect": "结果对话框文本含「Units are OK」。",
       "requires": []
     },
     {
@@ -118,7 +124,7 @@
         "timeout": 8,
         "optional": true
       },
-      "instruction": "Units Check 结果对话框点 OK。",
+      "instruction": "结果对话框点 OK。",
       "expect": "结果框关闭。",
       "requires": []
     },
@@ -126,10 +132,12 @@
       "id": "run",
       "title": "运行仿真",
       "action": {
-        "type": "run_simulation"
+        "type": "run_simulation",
+        "timeout": 15
       },
-      "instruction": "按 Ctrl+R（工具栏 Run）。",
-      "expect": "生成运行结果（current.vdfx / Current 数据集）。",
+      "instruction": "按 Ctrl+R（工具栏 Run）。目录里已有 current.vdfx 时会弹覆盖询问，驱动自动点 Yes。",
+      "expect": "模型目录出现新的 current.vdfx / *.vdfx。",
+      "screenshot": false,
       "requires": []
     },
     {
@@ -138,7 +146,7 @@
       "action": {
         "type": "quit"
       },
-      "instruction": "按 Alt+F4 关闭主窗口。",
+      "instruction": "发送 WM_CLOSE 并结束 Vensim 进程（Wine 下 Alt+F4 不可靠）。",
       "expect": "Vensim 进程退出。",
       "screenshot": false,
       "requires": []

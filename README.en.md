@@ -24,12 +24,23 @@ This skill turns those jobs into commands:
 - Polarity comes from the equations (sign of the partial derivative); what the equations cannot give is settled by numeric partial derivatives along the base run, and anything still undecidable is listed for the modeller with the reason. Every unsigned arrow is named.
 - Every simulation writes a `.run.json` with the model hash and all settings; plotting checks it and refuses stale data once the model has changed.
 - Structure diagrams and result plots are kept apart: structure diagrams are rendered from the MDL by `preview` with estimated text widths and Vensim has the final say; result plots are drawn by Python in one style at 300 dpi PNG (PDF and SVG optional).
+- Views follow default rules: up to ~25–30 defined variables or a single theme uses one view; more than 30 variables or ≥ 3 subsystems uses one `.mdl` with multiple views (6–40 defined variables per view, ≤ 8 overview blocks) linked by grey shadow variables `<name>` (no inner spaces, outgoing links only, visible by default). Unrelated, uncoupled models are not put into different views of the same `.mdl`. When the request leaves this open, the agent asks the user first. `diagnose` reports per-view sizes, cross-view interfaces and coupling components; sources are in [SKILL.md](skills/vensim-skill/SKILL.md) and [NOTATION.md](skills/vensim-skill/references/NOTATION.md) (Chinese).
 
 Read this before starting:
 
 - The skill never edits the equation section: layout changes sketch coordinates and link shapes only, equations stay byte-identical. The one structural change is a shadow variable that `natural` adds where the graph is non-planar, listed in the report.
 - Passing the geometry checks (`visual --strict`, `check --strict`) only means the layout geometry and Vensim's opening notices are clean. Whether the model was checked inside Vensim is reported separately; a check that was not run is never written as passed.
 - The built-in engine covers common scalar functions only — use PySD or Vensim for arrays, macros and external data. Agreement between the two Python backends does not prove agreement with Vensim.
+
+## How it runs
+
+The everyday path runs entirely on Python inside an AI sandbox (build, diagnose, simulate, every result plot, phase plot, small multiple, structure diagram and report) with no desktop software; real Vensim is an optional verification layer for checking real results and capturing the software's own UI, and its failure does not block the main path.
+
+| Scenario | What it does | Needs |
+| --- | --- | --- |
+| Everyday path (AI sandbox) | Pure Python build, diagnose, simulation and all plots/reports (PNG/SVG/PDF, 4K and three styles, phase plot, small multiples, structure diagrams) | Python 3.10+; optional matplotlib, PySD, SciPy; no display |
+| GitHub Actions | Smoke tests and cross-platform regression only (Ubuntu/macOS/Windows × Python 3.10–3.12; sandbox smoke `tests/test_sandbox_smoke.py` always runs; the real-Vensim smoke workflow needs `VENSIM_PLE_SETUP_URL` and is marked skipped without it) | repository CI |
+| Verification and real software screenshots | Only two setups: (1) a local Windows / macOS computer; (2) cloud Linux + Wine. Run `vensim-info`, `capture`, `vensim-selftest`, `manual` explicitly when needed | Vensim installed in that environment |
 
 ## Workflow
 
@@ -83,15 +94,15 @@ No title by default, a thin frame with inward ticks and no grid; curves differ b
 
 Output size, style and axis range are selectable (`--size`, `--style`, `--xlabel/--ylabel`, `--xlim/--ylim`, `--palette`, `--panel-labels`; all rendered from the bundled example model):
 
-| `--style default` (1080p) | `--style plain` (1080p) | `--style report` (1080p) |
+| `--style default` (4K) | `--style plain` (4K) | `--style report` (4K) |
 | --- | --- | --- |
 | ![default](docs/assets/style_default.png) | ![plain](docs/assets/style_plain.png) | ![report](docs/assets/style_report.png) |
 
 Default and report use the Okabe–Ito colour-blind-safe palette; `plain` is all black with each curve numbered once (1, 2, 3 at the curve end or separation point, avoiding the legend, other curves and the frame); the legend picks a blank corner of the axes that touches no curve, or moves to the right of the axes when none fits; the y range is rounded to cover the data and the x range is the full model run; non-background pixels cover about 94% of the canvas (thresholds in [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md) (Chinese)).
 
-4K (`--size 4k`, 3840×2160, `--style report`): [docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png).
+All three plots above, the phase plot, the small multiples and the structure diagrams below are generated at 4K (`--size 4k`, 3840×2160); the `goal` report flow defaults to 4K with the report style. Scenario comparison at 4K: [docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png).
 
-| Phase plot (equal aspect, open start marker, direction arrows) | Small multiples (`--plot-style grid --panel-labels`) |
+| Phase plot (4K, equal aspect, open start marker, direction arrows) | Small multiples (4K, `--plot-style grid --panel-labels`) |
 | --- | --- |
 | ![phase](docs/assets/phase_report.png) | ![grid](docs/assets/grid_report.png) |
 

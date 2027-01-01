@@ -19,7 +19,7 @@
 | `time` | 可选，覆盖建模 JSON 的 `initial`/`final`/`step`/`saveper`/`unit` |
 | `study` | 实验规格，字段同 `experiment`（`mode`、`variables`、`scenarios`/`parameters`/`changes`/`grid`/`samples`/`seed`/`time`） |
 | `calibration` | 可选：`data`（观测 CSV，宽表 `Time,变量` 或长表）与 `spec`（同 `calibrate` 的规范：`parameters`、`targets`、`time_unit`、`seed`、`max_evaluations` 等） |
-| `outputs` | `variables`（输出变量）、`formats`（png/pdf/svg）、`sizes`（1080p/2k/4k/宽x高）、`styles`（default/plain/report）、`plots`（lines/band/phase/grid） |
+| `outputs` | `variables`（输出变量）、`formats`（png/pdf/svg）、`sizes`（默认 `["4k"]`，可选 1080p/2k/4k/宽x高）、`styles`（默认 `["report"]`，可选 default/plain/report）、`plots`（lines/band/phase/grid） |
 | `acceptance` | `diagnose_errors`（默认 0）、`diagnose_warnings_max`、`strict_check`（默认 true）、`strict_visual`（默认 true）、`dt_check`、`dt_tolerance`、`crosscheck`、`crosscheck_tolerance`、`require_crosscheck` |
 | `manual` | 可选：`enabled`、`procedure`（过程 JSON）、`required`（默认 false）、`edition`、`vensim_exe` |
 

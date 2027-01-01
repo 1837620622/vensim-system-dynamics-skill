@@ -33,6 +33,7 @@ from vensim_engine import (
     _compile_expr,
     _to_python_expr,
     _validate_time_settings,
+    extract_deps,
     get_time_bounds,
     load_mdl_text,
     parse_equations,
@@ -294,6 +295,213 @@ def _issue(code: str, severity: str, message: str, **extra) -> dict:
     row = {"code": code, "severity": severity, "message": message}
     row.update({key: value for key, value in extra.items() if value is not None})
     return row
+
+
+def _view_structure_checks(views, equations, visible, shown, issues) -> dict:
+    """单 MDL 多视图结构检查：视图规模、跨视图影子引用接口、耦合分量与孤立视图。
+
+    默认分视图规则（SKILL.md / NOTATION.md）：≤ ~30 个定义变量或单一主题默认单视图；
+    > 30 个定义变量或明确 ≥ 3 个子系统默认单 MDL 多视图，每视图 6–40 个定义变量、总览 ≤ 8 板块；
+    完全互不耦合的独立分量建议拆成独立 .mdl；影子变量默认显示、只出不进、无内侧空格。
+    """
+    report = {
+        "count": len(views),
+        "per_view": [],
+        "interfaces": [],
+        "components": [],
+        "advisories": [],
+    }
+    defined_home: dict[str, str] = {}
+    shadow_refs: dict[str, list[str]] = {}
+    view_names: dict[str, list[str]] = {}
+    total_defined = 0
+    for view in views:
+        defined = [obj for obj in view.objects.values() if obj.kind == 10 and not obj.is_shadow]
+        shadows = [obj for obj in view.objects.values() if obj.kind == 10 and obj.is_shadow]
+        names_defined = [obj.name.strip() for obj in defined]
+        view_names[view.name] = names_defined
+        total_defined += len(defined)
+        hidden_shadows = [obj for obj in shadows if not visible(obj)]
+        for obj in defined:
+            key = obj.name.strip().lower()
+            if key in defined_home and defined_home[key] != view.name:
+                issues.append(
+                    _issue(
+                        "duplicate_defined",
+                        "warning",
+                        f"变量「{obj.name.strip()}」在视图 {defined_home[key]} 与 {view.name} 都作为定义出现",
+                        line=obj.line_index + 1,
+                        suggestion="每个变量只在一个视图里定义，其它视图用影子引用 <变量名>",
+                    )
+                )
+            else:
+                defined_home.setdefault(key, view.name)
+        for obj in shadows:
+            name = obj.name.strip()
+            # 影子标签不应带内侧空格（如 "< 名称 >"），MDL 里通常存纯名，这里也检查带尖括号的写法
+            if ("<" in name and name.lstrip("<").startswith((" ", "\u3000"))) or (
+                ">" in name and name.rstrip(">").endswith((" ", "\u3000"))
+            ):
+                issues.append(
+                    _issue(
+                        "shadow_label_spacing",
+                        "warning",
+                        f"草图 {view.name}: 影子变量标签「{name}」尖括号内有空格",
+                        line=obj.line_index + 1,
+                        suggestion="影子变量写成 <变量名>，括号内不留空格",
+                    )
+                )
+            view_ref = shadow_refs.setdefault(name.lower(), [])
+            if view.name not in view_ref:
+                view_ref.append(view.name)
+        report["per_view"].append(
+            {
+                "index": view.index,
+                "name": view.name,
+                "defined": len(defined),
+                "shadows": len(shadows),
+                "hidden_shadows": len(hidden_shadows),
+            }
+        )
+        for obj in hidden_shadows:
+            issues.append(
+                _issue(
+                    "hidden_shadow",
+                    "warning",
+                    f"草图 {view.name}: 影子变量「{obj.name.strip()}」被隐藏，可能影响可读性与审稿透明度",
+                    line=obj.line_index + 1,
+                    suggestion="默认显示影子变量（shadow_visibility=preserve）；只有做逐步展开演示时才隐藏（且 PLE 不支持 Hide）",
+                )
+            )
+        # 指向影子变量的入箭头：影子只出不进
+        for arrow in view.arrows:
+            if arrow.is_physical_flow or not shown(view, arrow):
+                continue
+            target = view.objects.get(arrow.to_id)
+            if target is not None and target.kind == 10 and target.is_shadow:
+                issues.append(
+                    _issue(
+                        "shadow_inward_arrow",
+                        "warning",
+                        f"草图 {view.name}: 箭头 {arrow.obj_id} 指向影子变量「{target.name.strip()}」",
+                        line=arrow.line_index + 1,
+                        suggestion="影子变量只出箭头不进箭头：把箭头目标改为定义变量或删除该箭头",
+                    )
+                )
+    # 接口清单：哪个视图定义、哪些视图通过影子引用
+    for key, consumers in sorted(shadow_refs.items()):
+        home = defined_home.get(key)
+        if home is None:
+            issues.append(
+                _issue(
+                    "orphan_shadow",
+                    "warning",
+                    f"影子引用「{key}」在 {', '.join(consumers)} 找不到定义它的变量",
+                    suggestion="确认变量名拼写，或在主属视图补上定义",
+                )
+            )
+            continue
+        referenced = [name for name in consumers if name != home]
+        if referenced:
+            report["interfaces"].append(
+                {"variable": key, "defined_in": home, "referenced_in": referenced}
+            )
+    # 组件耦合：方程依赖把变量连成连通分量；一个分量里的变量分散在多个视图说明视图之间有耦合
+    names = {name.lower(): name for name in equations}
+    parent = {key: key for key in names}
+
+    def find(key):
+        while parent[key] != key:
+            parent[key] = parent[parent[key]]
+            key = parent[key]
+        return key
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    for name, eq in equations.items():
+        key = name.lower()
+        parts = (eq.integ_flow, eq.integ_init_expr) if eq.integ_flow is not None else (eq.rhs,)
+        for expr in parts:
+            if not expr:
+                continue
+            for dep in extract_deps(expr, set(equations)):
+                if dep.lower() in names:
+                    union(key, dep.lower())
+    groups: dict[str, list[str]] = {}
+    for key, original in names.items():
+        groups.setdefault(find(key), []).append(original)
+    components = sorted(groups.values(), key=lambda items: (-len(items), items[0]))
+    var_views: dict[str, set[str]] = {}
+    for view in views:
+        for obj in view.objects.values():
+            if obj.kind == 10:
+                var_views.setdefault(obj.name.strip().lower(), set()).add(view.name)
+    for comp in components:
+        comp_views = sorted({view for name in comp for view in var_views.get(name.lower(), set())})
+        report["components"].append(
+            {"variables": len(comp), "views": comp_views, "names": comp[:6]}
+        )
+    if len(components) > 1:
+        summary = "；".join(
+            f"{item['variables']} 个变量（视图: {', '.join(item['views']) or '无草图'}）"
+            for item in report["components"][:5]
+        )
+        message = f"模型含 {len(components)} 个互不耦合的独立分量：{summary}"
+        report["advisories"].append({"code": "disconnected_components", "message": message})
+        issues.append(
+            _issue(
+                "disconnected_components",
+                "info",
+                message + "；建议拆为独立 .mdl 文件，避免互不相关的系统共用时间边界",
+                suggestion="把每个连通分量单独建成一个 .mdl；需要联合运行时再通过驱动变量连接",
+            )
+        )
+    # 视图规模建议（文献与官方默认值：每视图 6–40 定义变量、总览 ≤ 8 板块、>30 变量默认多视图）
+    if total_defined > 30 and len(views) == 1:
+        report["advisories"].append(
+            {"code": "single_view_large", "message": f"单视图含 {total_defined} 个定义变量"}
+        )
+        issues.append(
+            _issue(
+                "single_view_large",
+                "info",
+                f"单视图含 {total_defined} 个定义变量（> 30）：建议按子系统拆成单 MDL 多视图（每视图 6–40 个定义变量，总览 ≤ 8 板块）",
+                suggestion="在 JSON 里给变量分配 view 字段，或按子系统拆分后重建",
+            )
+        )
+    for item in report["per_view"]:
+        name, count = item["name"], item["defined"]
+        if count == 0:
+            issues.append(
+                _issue(
+                    "empty_view",
+                    "warning",
+                    f"视图「{name}」没有定义变量（只有影子或空视图），属于孤立碎视图",
+                    suggestion="删除该视图或把相关变量放回主属视图",
+                )
+            )
+        elif total_defined > 30 and count < 6:
+            issues.append(
+                _issue(
+                    "fragmented_view",
+                    "warning",
+                    f"视图「{name}」只有 {count} 个定义变量（< 6），属于碎视图",
+                    suggestion="合并到相关子系统视图；每个视图建议 6–40 个定义变量",
+                )
+            )
+        if count > 40:
+            issues.append(
+                _issue(
+                    "view_too_large",
+                    "warning",
+                    f"视图「{name}」有 {count} 个定义变量（> 40），画面会拥挤",
+                    suggestion="按子系统拆成多个视图，跨视图引用用 <变量名> 影子变量",
+                )
+            )
+    return report
 
 
 def diagnose_model(path: Path, params=None, dt_check=False, tolerance=0.005) -> dict:
@@ -573,6 +781,22 @@ def diagnose_model(path: Path, params=None, dt_check=False, tolerance=0.005) -> 
     except Exception:  # noqa: BLE001 - 没有草图区或草图解析失败不阻塞其它诊断
         sketch["skipped"] = True
     sections["sketch"] = sketch
+
+    # ---- 多视图结构与影子变量 ----
+    try:
+        from sketch_geometry import shown as _shown
+        from sketch_geometry import visible as _visible
+        from vensim_autolayout import load_mdl as _load_mdl
+
+        try:
+            _, views_for_check = _load_mdl(path)
+        except Exception:  # noqa: BLE001 - 没有草图区时仍检查方程耦合分量
+            views_for_check = []
+        sections["views"] = _view_structure_checks(
+            views_for_check, equations, _visible, _shown, issues
+        )
+    except Exception:  # noqa: BLE001 - 视图解析失败不阻塞其它诊断
+        sections["views"] = {"skipped": True}
 
     # ---- 数值诊断 ----
     numeric: dict = {"ran": False}

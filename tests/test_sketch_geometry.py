@@ -187,7 +187,10 @@ def test_orphan_shadow_uses_native_hide_depth_without_changing_topology(tmp_path
     source.write_text(
         "A=1~Unit~|\n" + sketch([node(1, "A", 150, 150), node(2, "A", 300, 150, bits=2)], [])
     )
-    command_layout(source, target, mode="preserve")
+    # 默认已改为 preserve（影子变量一律显示）；这里显式用 orphan 策略验证隐藏深度语义
+    config = tmp_path / "layout.json"
+    config.write_text('{"layout_mode":"preserve","shadow_visibility":"orphan"}')
+    command_layout(source, target, config)
     before = load_mdl(source)[1][0]
     after = load_mdl(target)[1][0]
     assert before.objects[2].is_shadow and after.objects[2].is_shadow

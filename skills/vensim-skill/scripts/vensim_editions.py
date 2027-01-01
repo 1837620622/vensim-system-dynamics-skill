@@ -41,16 +41,25 @@ SOURCES = {
 WINE_OBSERVED = {
     "checked": "2027-01-01",
     "environment": (
-        "便携 Wine 11.23 前缀内真实 Vensim PLE 11.1.0 x64（Build TK-2026-11-20.561，"
+        "Wine 11.23 + Xvfb 下真实 Vensim PLE 11.1.0 x64（Build TK-2026-11-20.561，"
         "Serial Number 9999，Registered To: Academic Use Only，Company: Chuankang）"
     ),
-    "install_layout": [
-        "C:\\Program Files\\Vensim PLE x64\\venPLE64.exe",
-        "C:\\Users\\Public\\Vensim\\PLE\\en11010000.vrf",
-        "%APPDATA%\\Vensim\\venple.ini（首次启动自动创建，[vensim] 段）",
+    "about_enabled": [
+        "SyntheSim",
+        "Causal Tracing",
+        "Reality Check",
+        "AI companion",
+        "Sens2All",
+        "XMILE",
     ],
-    "about_enabled": ["SyntheSim", "Causal Tracing", "Sens2All", "XMILE"],
     "about_disabled": [
+        "Loop analysis",
+        "Sim replay",
+        "Gaming",
+        "Subscripts/Arrays",
+        "Sensitivity",
+        "External data",
+        "Optimisation",
         "MCMC",
         "Heart of the System",
         "Kalman filtering",
@@ -60,28 +69,32 @@ WINE_OBSERVED = {
         "DLL",
         "External functions",
         "ODBC",
-        "External data",
-        "Optimisation",
     ],
-    "about_obscured": ["第一行中间的 R/C 一带被更新提示框遮住，无法辨认"],
     "differences_from_chart": [
-        "SyntheSim：官方对照表 PLE 标可用，About 图标亮，两者一致。",
-        "Sens2All：官方对照表把敏感性/Monte Carlo 列为 PLE+ 以上，但 PLE 11.1.0 的 About 里 Sens2All 图标亮起；"
-        "本工具门控仍按官方对照表保守处理（sensitivity_monte_carlo 需要 PLE+）。",
-        "MCMC、Kalman filtering、Multi-core、Optimisation、DLL、External data、Publish to web、"
-        "External functions、ODBC 在 PLE 的 About 里置灰，与官方对照表一致。",
+        "SyntheSim / Causal Tracing / Reality Check：官方对照表 PLE 标可用，About 也亮，一致。",
+        "Loop Identification vs Loop analysis：官方对照表把 Loop Identification 列为 PLE 可用，但 PLE 11.1.0 About 里 Loop analysis 置灰；"
+        "两者是否同一功能未核实，矩阵保留 loop_identification 并单列 loop_analysis（PLE 不可用，其它版本未核实）。",
+        "Sens2All、XMILE、AI companion：About 在 PLE 里亮起，但官方对照表未列或把敏感性列为 PLE+ 以上；"
+        "sens2all 门控仍按官方表（sensitivity_monte_carlo 需要 PLE+），xmile/ai_companion 仅如实展示，其它版本未核实。",
+        "Sim replay、Heart of the System、User interfaces、External functions、ODBC、Kalman filtering 在 About 置灰，"
+        "矩阵补记这些键（除 Kalman 官方列 Pro/DSS 外，其它版本归属未核实）。",
+        "MCMC、Multi-core、Optimisation、DLL、External data、Publish to web、Gaming、Subscripts/Arrays 置灰，与官方表一致。",
     ],
     "startup_dialogs": (
-        "每次启动约 4–8 秒后弹出「Would you like to check for updates every time Vensim starts?」"
-        "（Yes/No，另带已勾选的 Check for updates on startup 复选框，可选 No 关闭检查）与 About（Close）；"
-        "模型目录有 *.3vmfx 自动备份时打开模型前还会询问是否打开备份。"
+        "每次启动约 6–9 秒内先后出现顶层窗口：#32770「Check for updates」（Static 问题句 + Button &Yes/&No）、"
+        "wxWindowNR「Vensim Splash」（About：Check Now / Close / Check for updates on startup）与主窗；"
+        "Wine 下主窗最大化 GetWindowRect=[-4,-4,1924,1084]（1928×1088）。模型目录有 *.3vmfx 自动备份时"
+        "打开模型前还会询问是否打开备份；目录里已有 current.vdfx 时 Ctrl+R 会弹「Question from Vensim」"
+        "（Dataset current.vdf already exists，Yes/No/Cancel）。"
     ),
     "confirmed_actions": (
-        "命令行 venPLE64.exe <model.mdl> 直接打开模型；Ctrl+T →「Model is OK.」；Ctrl+U →「Units are OK」"
-        "或错误计数；Ctrl+R 运行生成 current.vdfx；选中变量后点左侧 Causes Strip 出堆叠结果图；"
-        "图窗口 Ctrl+S 保存 PNG（导出的 PNG 中文标题正常，屏幕上的图表标题为方块，因 Vensim 自身不回退中文字体）。"
+        "命令行 venPLE64.exe <model.mdl> 直接打开模型；Ctrl+T →「Message from Vensim」对话框 Static「Model is OK.」；"
+        "Ctrl+U →「Units are OK」或错误计数；Ctrl+R 运行在模型同目录生成 current.vdfx（6,603 B）与 <model>.3vmfx；"
+        "点草图变量后点左侧 Causes Strip 出堆叠结果图；图窗口 Ctrl+S 保存 PNG（226×467，中文标题正常）；"
+        "PrintWindow(hwnd, hdc, 2) 在 Wine 下可用（1928×1088，与整屏抓取裁 4px 边框逐像素相等）；"
+        "focus 时 ShowWindow(SW_RESTORE) 会把最大化窗口缩回 800×600；quit 的 Alt+F4 在 Wine 下不可靠。"
     ),
-    "verified_scope": "以上在 Wine 下真实 Vensim PLE 11.1.0 上验证；真实 Windows 桌面环境尚未验证。",
+    "verified_scope": "以上在 Wine 11.23 + Xvfb 下真实 Vensim PLE 11.1.0 上验证；真实 Windows 桌面环境尚未验证。",
 }
 
 EDITIONS = ("ple", "ple+", "pro", "dss", "reader", "unknown")
@@ -151,6 +164,18 @@ FEATURES = {
     "cin_changes_file": ("变更文件 (.cin)", {"pro", "dss"}, "cin_files"),
     "vgd_graphset_load": ("独立 .vgd 图集载入", {"ple+", "pro", "dss"}, "custom_graph_control"),
     "dll_interface": ("Vensim DLL 调用", {"dss", "reader"}, "dss_supplement"),
+    # 以下键来自真实 Vensim PLE 11.1.0 About 对话框图标（2027-01-01 实测）；官方对照表没有逐项列出，
+    # 除 PLE 的可见状态外，其它版本的归属未核实，只在矩阵与 vensim-info 中如实展示。
+    "xmile": ("XMILE 导入导出", _ALL, "wine_observed"),
+    "ai_companion": ("AI companion", _ALL, "wine_observed"),
+    "sens2all": ("Sens2All", _ALL, "wine_observed"),
+    "loop_analysis": ("Loop analysis（About 图标）", {"pro", "dss"}, "wine_observed"),
+    "sim_replay": ("Sim replay", {"pro", "dss"}, "wine_observed"),
+    "heart_of_system": ("Heart of the System", {"pro", "dss"}, "wine_observed"),
+    "kalman_filtering": ("Kalman filtering", {"pro", "dss", "reader"}, "wine_observed"),
+    "user_interfaces": ("User interfaces", {"pro", "dss"}, "wine_observed"),
+    "external_functions": ("External functions", {"dss"}, "wine_observed"),
+    "odbc": ("ODBC", {"dss"}, "wine_observed"),
 }
 
 # 各功能的中文说明（缺功能时的报错用）
@@ -164,6 +189,16 @@ FEATURE_HINTS = {
     "subscripts": "官方文档：带下标的模型在 PLE 中能打开结构但不能仿真，PLE 也不支持建立下标",
     "external_data": "官方对照表：外部数据导入导出不在 PLE 中",
     "hide_sketch": "官方对照表：隐藏草图元素不在 PLE 中",
+    "loop_analysis": "Vensim PLE 11.1.0 的 About 里 Loop analysis 置灰；官方对照表只列 Loop Identification 在 PLE 可用，两者是否同一功能未核实，按实测单独记此键",
+    "sens2all": "Vensim PLE 11.1.0 的 About 里 Sens2All 亮起，但官方对照表把敏感性/Monte Carlo 列为 PLE+ 以上；门控仍按官方表，不用它给 PLE 放行敏感性/校准",
+    "xmile": "Vensim PLE 11.1.0 的 About 里 XMILE 亮起；官方对照表未列该项，其它版本未核实",
+    "ai_companion": "Vensim PLE 11.1.0 的 About 里 AI companion 亮起；官方对照表未列该项，其它版本未核实",
+    "sim_replay": "Vensim PLE 11.1.0 的 About 里 Sim replay 置灰；其它版本未核实",
+    "heart_of_system": "Vensim PLE 11.1.0 的 About 里 Heart of the System 置灰；其它版本未核实",
+    "kalman_filtering": "Vensim PLE 11.1.0 的 About 里 Kalman filtering 置灰；官方对照表列为 Pro/DSS 功能",
+    "user_interfaces": "Vensim PLE 11.1.0 的 About 里 User interfaces 置灰；其它版本未核实",
+    "external_functions": "Vensim PLE 11.1.0 的 About 里 External functions 置灰",
+    "odbc": "Vensim PLE 11.1.0 的 About 里 ODBC 置灰",
 }
 
 
@@ -248,6 +283,11 @@ def require_min_edition(edition: str, minimum: str) -> None:
 # ---------------------------------------------------------------------------
 
 
+def normalize_version_text(value: str) -> str:
+    """把版本资源里的逗号分隔版本（如 "11,1,0,0"）规范成点分 "11.1.0.0"。"""
+    return re.sub(r"\s*,\s*", ".", (value or "").strip())
+
+
 def _version_from_filename(exe: Path) -> dict:
     """Windows 可执行文件版本资源（version.dll，只读）。非 Windows 或失败时返回空。"""
     info = {}
@@ -308,7 +348,10 @@ def _version_from_filename(exe: Path) -> dict:
             product = query(language, "ProductName")
             if product:
                 info["product_name"] = product
-                info["version"] = query(language, "ProductVersion") or info.get("file_version")
+                raw_version = query(language, "ProductVersion")
+                info["version"] = (
+                    normalize_version_text(raw_version) if raw_version else info.get("file_version")
+                )
                 break
     except Exception:  # noqa: BLE001 - 版本资源读取失败不影响文件发现
         return info
@@ -345,7 +388,12 @@ def _windows_registry_entries() -> list[dict]:
                     try:
                         with winreg.OpenKey(key, sub_name) as sub:
                             values = {}
-                            for name in ("DisplayName", "DisplayVersion", "InstallLocation"):
+                            for name in (
+                                "DisplayName",
+                                "DisplayVersion",
+                                "InstallLocation",
+                                "DisplayIcon",
+                            ):
                                 try:
                                     values[name] = str(winreg.QueryValueEx(sub, name)[0])
                                 except OSError:
@@ -368,7 +416,13 @@ def _windows_registry_entries() -> list[dict]:
 def _find_exe_in_dir(folder: Path) -> list[Path]:
     candidates = []
     if folder.is_dir():
-        for pattern in ("vensim*.exe", "Vensim*.exe", "venPLE*.exe", "ven*.exe"):
+        for pattern in (
+            "vensim*.exe",
+            "Vensim*.exe",
+            "ven*.exe",
+            "Ven*.exe",
+            "VEN*.exe",
+        ):
             candidates.extend(sorted(folder.glob(pattern)))
     seen, unique = set(), []
     for item in candidates:
@@ -722,23 +776,49 @@ def detect_installed() -> dict:
     }
 
 
+def _explicit_candidate(exe: str) -> dict:
+    """把 --vensim-exe 指定的路径构造成候选（读版本资源与文件名判版本类型）。"""
+    path = Path(exe)
+    resource = _version_from_filename(path) if os.name == "nt" else {}
+    folder_name = path.parent.name + " " + path.name
+    edition = edition_from_text(" ".join([resource.get("product_name", ""), folder_name]))
+    source = "version_resource" if resource.get("product_name") else "name"
+    if edition == "unknown":
+        edition = "unknown"
+    return {
+        "exe": str(exe),
+        "install_dir": str(path.parent),
+        "registry": None,
+        "source": "explicit",
+        "version": resource.get("version") or resource.get("file_version"),
+        "file_version": resource.get("file_version"),
+        "product_name": resource.get("product_name"),
+        "edition": edition,
+        "edition_source": source,
+    }
+
+
 def select_edition(info: dict, override: str | None = None, exe: str | None = None):
-    """返回 (edition, candidate)，override 优先；未检测到返回 ("unknown", None)。"""
-    if override:
-        if override not in EDITIONS or override == "unknown":
-            raise ValueError("edition 只能是 ple、ple+、pro、dss 或 reader")
-        candidate = None
-        for item in info.get("candidates", []):
-            if exe and Path(item["exe"]).resolve() == Path(exe).resolve():
-                candidate = item
-                break
-        return override, candidate
-    candidates = info.get("candidates", [])
+    """返回 (edition, candidate)，override 优先；--vensim-exe 指向的路径即使不在自动检测列表里也会成为候选。"""
+    if override and (override not in EDITIONS or override == "unknown"):
+        raise ValueError("edition 只能是 ple、ple+、pro、dss 或 reader")
+    candidates = list(info.get("candidates", []))
+    explicit = None
     if exe:
         for item in candidates:
             if Path(item["exe"]).resolve() == Path(exe).resolve():
-                return item.get("edition", "unknown"), item
-        raise ValueError(f"检测到的 Vensim 安装里没有这个可执行文件: {exe}")
+                explicit = item
+                break
+        if explicit is None:
+            explicit = _explicit_candidate(exe)
+    if override:
+        return override, explicit
+    if exe:
+        if explicit.get("edition", "unknown") == "unknown":
+            raise ValueError(
+                f"无法从 {exe} 判断版本类型：请同时给出 --edition ple|ple+|pro|dss|reader"
+            )
+        return explicit["edition"], explicit
     for wanted in ("dss", "pro", "ple+", "ple"):
         for item in candidates:
             if item.get("edition") == wanted:
@@ -760,7 +840,17 @@ def format_info(info: dict, edition: str | None = None, candidate: dict | None =
     report["missing_features"] = [
         key for key in FEATURES if edition != "unknown" and key not in capabilities(edition)
     ]
-    if not info.get("candidates") and "note" not in report:
+    candidates = list(report.get("candidates", []))
+    if candidate is not None and not any(
+        Path(item["exe"]).resolve() == Path(candidate["exe"]).resolve()
+        for item in candidates
+        if item.get("exe")
+    ):
+        candidates.append(candidate)
+    report["candidates"] = candidates
+    if candidates:
+        report.pop("note", None)
+    if not candidates and "note" not in report:
         report["note"] = (
             "未在本机找到 Vensim 安装：Windows 上检查卸载注册表键、Program Files 下的 Vensim* 目录"
             "（含 venPLE64.exe）、%PUBLIC%\\Vensim\\PLE\\*.vrf 登记文件与 venple.ini；"

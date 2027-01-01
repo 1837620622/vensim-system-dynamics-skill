@@ -80,3 +80,32 @@
 - Martinez-Moyano, I. J. (2012). Documentation for model transparency. *System Dynamics Review*, 28(2), 199–208.
 - Duggan, J. (2016). *System Dynamics Modeling with R*. Springer.
 - Ventana Systems. Vensim Documentation: Vensim Conventions, Sketch Format, Arrow Class, How Views Work, Graph Tool Keywords, File Format, Keyboard Shortcuts（链接见正文与 [REFERENCES.md](REFERENCES.md)）。
+
+## 七、多视图组织与耦合（默认规则）
+
+文献与官方依据：
+- Ventana *How Views Work*（<https://vensim.com/documentation/how_views_work.html>）、*Models and Views*（<https://vensim.com/documentation/22845.html>）、*Defined & Shadow Variables*（<https://vensim.com/documentation/22890.html>）：单视图适合小模型；大模型按子系统分多视图（比作书页），跨视图用灰色 `<变量名>` 影子变量（只出不进）；**不建议把互不耦合的独立模型塞进同一 `.mdl` 的不同视图**。
+- Sterman (2000) *Business Dynamics* pp. 97–102：复杂模型用「子系统总览图（Subsystem Diagram）+ 因果回路图 + 各子系统存量流量图」分层表达。
+- AnyLogic *The Big Book of Simulation Modeling* Ch. 5 与 Ventana 论坛资深建模实践（<https://vensim.com/forum/viewtopic.php?t=1098>）：每个子系统 10–30 条方程，总览板块 < 8 个。
+
+量化默认值（`SKILL.md`、`diagnose` 的 `sections.views` 与测试 `tests/test_multiview.py` 按此执行）：
+
+| 情形 | 默认组织方式 |
+| --- | --- |
+| ≤ ~25–30 个定义变量，或单一主题 | 单视图（全部变量画在一个 View 里） |
+| > 30 个定义变量，或明确 ≥ 3 个子系统 | 单 `.mdl` 多视图（一个文件里 3–5 个或更多 View，如 `Main`、`Demand`、`Supply`、`Finance`；每视图 6–40 个定义变量，总览 ≤ 8 板块） |
+| 每个视图规模 | 6–40 个定义变量（单子系统通常 10–30 条方程）；不做 1–5 个变量的碎视图，也不把上百个变量挤在一个视图 |
+| 检测到完全互不耦合的独立连通分量 | `diagnose` 给出 `disconnected_components` 提示：建议拆为独立 `.mdl` 文件，避免互不相关的系统共用时间边界 |
+| 需求未说明采用哪种组织方式 | Agent 建模前先问使用者（或给出默认建议后请对方拍板） |
+
+耦合与接口校验（`diagnose` 逐条检查）：
+- 每个变量只在一个视图里定义（`Defined`），其它视图引用时用影子变量 `<变量名>`：**无内侧空格**、**只出箭头不进箭头**；违反时给 `shadow_label_spacing` / `shadow_inward_arrow` / `orphan_shadow` 警告。
+- 跨视图接口清单（哪个视图导出、哪个视图引用）列在 `diagnose` 报告的 `sections.views.interfaces`，预览 `--view all` 总览同样展示各视图。
+- 视图规模与碎片化：`single_view_large`（单视图 > 30 变量提示拆多视图）、`fragmented_view`（总变量 > 30 时某视图 < 6 变量）、`empty_view`（没有定义变量的视图）、`view_too_large`（视图 > 40 变量）。
+
+## 八、影子变量默认显示（不隐藏）
+
+- 依据：Ventana *Defined & Shadow Variables*（<https://vensim.com/documentation/22890.html>）与 MIT Sloan 15.871（Sterman, Repenning, Rahmandad）：影子变量为减少长箭头、同时保留因果透明度而设，默认**灰色、`<变量名>`（无内侧空格）、只出箭头不进箭头、始终可见**。
+- Ventana *Hide/unhide*（<https://vensim.com/documentation/22955.html>）与 *View Menu*：`Hide Wand` / `Hide to Depth`（1–9 层）只用于教学或演示时逐步展开，且 **Vensim PLE 不支持**。
+- 默认规则：常规模型与科研图**一律显示影子变量**（布局默认 `shadow_visibility: preserve`）；影子变量过多导致拥挤时，调整子系统划分或视图布局，而不是隐藏。只有使用者明确要求「逐步展开演示版」时才使用隐藏层级（`shadow_visibility: all` 或原生隐藏深度），并在交付说明里注明 PLE 不支持 Hide。
+- `diagnose` 扫描已有模型里存在被隐藏的影子变量时给出 `hidden_shadow` 警告（提醒可能影响可读性与审稿透明度，不阻断其他检查）。

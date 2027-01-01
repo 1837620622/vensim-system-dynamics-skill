@@ -788,7 +788,7 @@ def validate_config(config):
         raise ValueError("layout_mode 必须是 auto/natural/refine/preserve")
     choices = {
         "style": ("preserve", {"monochrome", "native-blue", "preserve"}),
-        "shadow_visibility": ("orphan", {"preserve", "orphan", "all"}),
+        "shadow_visibility": ("preserve", {"preserve", "orphan", "all"}),
         "stock_size": ("normalize", {"normalize", "preserve"}),
     }
     for key, (default, allowed) in choices.items():
@@ -950,12 +950,12 @@ def command_layout(
         "layout_mode": layout_mode,
         "encoding": document.encoding,
         "equation_sha256": hashlib.sha256(document.equation_bytes).hexdigest(),
-        "shadow_visibility": config.get("shadow_visibility", "orphan"),
+        "shadow_visibility": config.get("shadow_visibility", "preserve"),
         "views": [],
     }
     allowed = {"cloud": set(), "stock": set(), "shadows": {}, "repoint": {}}
     insertions = []
-    policy = config.get("shadow_visibility", "orphan")
+    policy = config.get("shadow_visibility", "preserve")
     clearance = float(config.get("clearance", CHECK_CLEARANCE))
     limit = config.get("max_allowed_crossings", 0)
 

@@ -41,27 +41,27 @@
 | `hotkey` | `keys`（如 `ctrl+o`、`alt+f4`、`pagedown`） | 发送快捷键 | 全部 |
 | `type` | `text` | 输入文字（Unicode） | 全部 |
 | `click` | `window` `button` | 点击匹配窗口里文字包含 `button` 的按钮 | 全部 |
-| `wait_window` | `window` `timeout?` | 等待标题匹配正则的窗口 | 全部 |
+| `wait_window` | `window` `timeout?` `expect_title?` | 等待标题匹配正则的窗口（默认跳过 Splash/About/消息框），`expect_title` 核对标题片段（如 `Workbench Variable`） | 全部 |
 | `wait_seconds` | `seconds` | 等待 | 全部 |
 | `screenshot` | `window?` | 只截图 | 全部 |
-| `check_model` | | Ctrl+T Model > Check Model | 全部（Reader 除外） |
-| `units_check` | | Ctrl+U Model > Units Check | 全部（Reader 除外） |
-| `simulation_setup` | | Ctrl+E 进入 Simulation Setup | 全部 |
-| `run_simulation` | | Ctrl+R 运行仿真 | 全部 |
+| `check_model` | `timeout?` `expect_text?` | Ctrl+T Model > Check Model，等待结果对话框并核对文本（默认含 `Model is OK`，不符即失败） | 全部（Reader 除外） |
+| `units_check` | `timeout?` `expect_text?` | Ctrl+U Model > Units Check，等待结果框并核对文本（默认含 `Units are OK`） | 全部（Reader 除外） |
+| `simulation_setup` | | Ctrl+E 进入 Simulation Setup；PLE/PLE+/Reader 上直接失败（官方 Model Menu：Pro/DSS 才有，PLE 的 Ctrl+E 实测无反应） | 仅 Pro/DSS |
+| `run_simulation` | `timeout?` | Ctrl+R 运行仿真；目录已有 `current.vdfx` 时弹「Question from Vensim」自动点 Yes；等待并核对模型目录出现新的 `.vdfx/.vdf`，否则失败 | 全部 |
 | `switch_view` | `direction`：`next` / `prev` | PageDown / PageUp 切换视图 | 全部 |
 | `command_script` | `path` `window?` `timeout?` | 打开并运行 `.cmd` 命令脚本 | 仅 `dss`（需 `requires: ["command_script"]`） |
-| `quit` | | Alt+F4 | 全部 |
+| `quit` | | 发送 WM_CLOSE 并结束进程（Wine 下 Alt+F4 不可靠）；报告窗口是否确认关闭 | 全部 |
 
 快捷键取自 Ventana 官方 Keyboard Shortcuts 页面（Ctrl+O 打开、Ctrl+R 仿真、Ctrl+T Check Model、Ctrl+U Units Check、Ctrl+E 进入 simulation setup、PageUp/PageDown 切换视图）。
 
 ## 真机实测顺序与截图判定（2027-01-01，Wine 下真实 Vensim PLE 11.1.0）
 
-- 每次启动约 4–8 秒后固定弹出「Would you like to check for updates every time Vensim starts?」（Yes/No，带 Check for updates on startup 复选框）与 About（Close）；模型目录有 `*.3vmfx` 自动备份时打开模型前还会问是否打开备份。过程开头用 `dismiss` 依次点 No → Close → No（都设 `optional: true`）。
+- 每次启动约 6–9 秒内出现顶层窗口 `Check for updates`（#32770，Yes/No 按钮）与 `Vensim Splash`（About，Close 按钮）；模型目录有 `*.3vmfx` 自动备份时还会问是否打开备份；目录已有 `current.vdfx` 时 Ctrl+R 弹覆盖询问。过程开头用 `dismiss` 依次点 No → Close → No（都设 `optional: true`）；`dismiss` 只匹配 class 含 Button 的控件（避免点到 Static 文本 `Model is OK.`）。
 - PLE 上的可行操作：命令行带模型路径打开模型、Ctrl+T、Ctrl+U、Ctrl+R、选中变量后点左侧 Causes Strip（本环境坐标约 (16, 395)）、图窗口 Ctrl+S 存 PNG。PLE 不支持命令脚本（`.cmd`）、变更文件（`.cin`）与独立 `.vgd` 图集，过程文件在 PLE 上不要写 `command_script` 步骤（门控也会拒绝）。
-- 截图后端按 PrintWindow(PW_RENDERFULLCONTENT) → PrintWindow(0) → BitBlt 依次尝试，每次对像素做判定；全黑或全同色的图丢弃并换下一个后端，全部不可用则该步失败（不会把全黑图当成功截图）。`manual.json` 每张截图记录 `backend`（实际用的后端）与 `attempts`（每个后端的判定结果）。已知事实：Wine 下 Windows 侧 `PIL.ImageGrab.grab()` 得到全黑，所以不用它。
+- 截图后端按 PrintWindow(PW_RENDERFULLCONTENT) → PrintWindow(0) → BitBlt 依次尝试（Wine 11.23 实测 PrintWindow flag 2 完全可用，1928×1088 与整屏抓取裁 4px 边框逐像素一致），每次对像素做判定：全同色/近全黑、黑像素占比 > 50%（半成品或被模态框遮挡）、灰度级 < 8、尺寸异常都丢弃并换下一个后端，全部不可用则该步失败。`manual` 还要求相邻截图 SHA 不同、PNG 可被 Pillow 重新读回、窗口在虚拟屏幕内；步骤失败会如实写进 `manual.json`/`manual.md`（状态 failed + 原因，后续步骤标 skipped），`manual` 退出码为 1。`manual.json` 每张截图记录 `backend`、`attempts`、`black_fraction` 等。已知事实：Wine 下 Windows 侧 `PIL.ImageGrab.grab()` 得到全黑，所以不用它。
 - 屏幕上的图表标题可能是方块（Vensim 在 Wine 下不回退中文字体），同一窗口 Ctrl+S 保存出的 PNG 中文标题正常。
 
 ## 示例
 
-- [selftest.json](selftest.json)：`vensim-selftest` 使用的自检过程（11 步，键盘路线，PLE 可用）。
-- [quickstart_inventory_zh.json](quickstart_inventory_zh.json)：库存补货示例的 PLE 分步操作手册（12 步，含启动对话框与 Causes Strip）。
+- [selftest.json](selftest.json)：`vensim-selftest` 使用的自检过程（11 步，键盘路线，PLE 可用；selftest 会先复制示例模型到输出目录的干净副本再运行，不污染仓库）。
+- [quickstart_inventory_zh.json](quickstart_inventory_zh.json)：库存补货示例的 PLE 分步操作手册（13 步，含启动对话框、Check/Units 结果框核对、选中「库存」与 Causes Strip 坐标）。

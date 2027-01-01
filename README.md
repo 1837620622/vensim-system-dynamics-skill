@@ -24,12 +24,23 @@
 - 极性按方程推（偏导符号），推不出的用基准运行数值偏导，再推不出的列出来交给人写依据，每条未标号箭头都会被点名；
 - 仿真、情景、蒙特卡洛、校准、政策搜索每次写一份 `.run.json` 记录模型哈希和全部参数，模型改过就拒绝用旧数据出图；
 - 结构图和结果图分开：结构图由 `preview` 渲染估算版面，最终以 Vensim 为准；结果图由 Python 按统一风格出 300 dpi PNG（可选 PDF/SVG）。
+- 视图按默认规则划分：≤ ~25–30 个定义变量或单一主题用单视图；> 30 个变量或 ≥ 3 个子系统用单 MDL 多视图（每视图 6–40 个定义变量、总览 ≤ 8 板块），跨视图引用用灰色影子变量 `<变量名>`（无内侧空格、只出不进、默认始终显示），互不耦合的独立模型不塞进同一 `.mdl`；需求没说明时会先向使用者确认。`diagnose` 报告各视图规模、跨视图接口与耦合分量。依据见 [SKILL.md](skills/vensim-skill/SKILL.md) 与 [NOTATION.md](skills/vensim-skill/references/NOTATION.md)。
 
 动手之前先看边界：
 
 - 本 Skill 不动方程区：排版只改草图坐标和连线形状，方程逐字节不变；唯一的结构改动是 `natural` 在不可平面处加的影子引用，报告里逐条列出。
 - 几何检查通过（`visual --strict`、`check --strict`）只说明版面几何和 Vensim 的打开提示没问题；有没有在 Vensim 里核对过要另外写明，没跑过的检查不能写成通过。
 - 内置引擎只覆盖常见标量函数，数组、宏、外部数据要用 PySD 或 Vensim；两个 Python 后端一致，不代表与 Vensim 逐点相同。
+
+## 运行方式
+
+日常主路径在 AI 沙箱里用纯 Python 跑完（建模、诊断、仿真、全部结果图/相位图/小多图/结构图与报告），不依赖桌面软件；真实 Vensim 只作为可选的验证层，用于核对真实计算结果与截取软件界面图，失败不阻断主流程。
+
+| 场景 | 做什么 | 依赖 |
+| --- | --- | --- |
+| 日常主路径（AI 沙箱） | 纯 Python 完成建模、诊断、仿真与全部出图/报告（PNG/SVG/PDF，含 4K 与三风格、相位图、小多图、结构图） | Python 3.10+；可选 matplotlib、PySD、SciPy；无需显示环境 |
+| GitHub Actions | 只负责冒烟测试与跨平台兼容性回归（Ubuntu/macOS/Windows × Python 3.10–3.12；沙箱冒烟 `tests/test_sandbox_smoke.py` 必跑；真机冒烟 workflow 需 `VENSIM_PLE_SETUP_URL`，缺失时标记 skipped） | 仓库 CI |
+| 验证与真实软件截图 | 仅两种方案：① 本地 Windows / macOS 电脑；② 云 Linux + Wine。按需显式运行 `vensim-info`、`capture`、`vensim-selftest`、`manual` | 该环境里已安装的 Vensim |
 
 ## 工作流程
 
@@ -83,15 +94,15 @@ Duggan 教材的 Student Flows 模型。原图有文字重叠、连线交叉和�
 
 输出尺寸、风格与坐标范围可选（`--size`、`--style`、`--xlabel/--ylabel`、`--xlim/--ylim`、`--palette`、`--panel-labels`，均由仓库自带示例模型实际渲染）：
 
-| `--style default`（1080p） | `--style plain`（1080p） | `--style report`（1080p） |
+| `--style default`（4K） | `--style plain`（4K） | `--style report`（4K） |
 | --- | --- | --- |
 | ![default](docs/assets/style_default.png) | ![plain](docs/assets/style_plain.png) | ![report](docs/assets/style_report.png) |
 
 默认与 report 都用 Okabe–Ito 色盲安全配色；`plain` 全黑，每条曲线只标一次编号（1、2、3，末端或分离处，避让图例、其它曲线与边框）；图例自动选坐标区内不与曲线相交的空白角落，放不下时移到坐标区右侧；纵轴按数据范围取整，横轴为模型全程；非背景像素包围盒占画布约 94%（上限与阈值见 [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md#出图质量验收标准测试-tests_test_plot_qualitypy-逐条断言)）。
 
-4K（`--size 4k`，3840×2160，`--style report`）：[docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png)。
+以上三张与下方相位图、小多图、结构图样张均已按 4K（`--size 4k`，3840×2160）生成；`goal` 报告流程默认就是 4K + report 风格。情景对比 4K：[docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png)。
 
-| 相位图（两轴等比例，起点空心圆 + 方向箭头） | 小多图（`--plot-style grid --panel-labels`） |
+| 相位图（4K，两轴等比例，起点空心圆 + 方向箭头） | 小多图（4K，`--plot-style grid --panel-labels`） |
 | --- | --- |
 | ![相位图](docs/assets/phase_report.png) | ![小多图](docs/assets/grid_report.png) |
 

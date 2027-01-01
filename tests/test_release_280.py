@@ -53,7 +53,7 @@ def trajectories(count=3):
     ]
 
 
-def tiny_png(path, width=80, height=60):
+def tiny_png(path, width=80, height=60, offset=0):
     """只用标准库写一张非纯色 PNG（假驱动的截图）。"""
 
     def chunk(kind, data):
@@ -66,7 +66,7 @@ def tiny_png(path, width=80, height=60):
 
     rows = []
     for y in range(height):
-        gray = (y * 5) % 256
+        gray = (y * 5 + offset * 37) % 256
         rows.append(b"\x00" + bytes([gray]) * width)
     png = (
         b"\x89PNG\r\n\x1a\n"
@@ -78,12 +78,15 @@ def tiny_png(path, width=80, height=60):
 
 
 class FakeDriver(vensim_driver.BaseDriver):
-    def __init__(self, fail_on=None, dismiss_missing=()):
+    def __init__(self, fail_on=None, dismiss_missing=(), message_texts=()):
         self.calls = []
         self.fail_on = fail_on
         self.window = 4242
         self.dialog_hwnd = 4243
         self.dismiss_missing = set(dismiss_missing)
+        self.message_texts = list(message_texts) or ["Model is OK.", "Units are OK"]
+        self.model_path = None
+        self.shot_count = 0
 
     def _log(self, name, **payload):
         self.calls.append({"call": name, **payload})
@@ -92,6 +95,8 @@ class FakeDriver(vensim_driver.BaseDriver):
 
     def launch(self, exe, args=()):
         self._log("launch", exe=str(exe), args=list(args))
+        if args and str(args[0]).lower().endswith(".mdl"):
+            self.model_path = str(args[0])
 
     def wait_window(self, pattern, timeout=30.0):
         self._log("wait_window", pattern=pattern)
@@ -102,9 +107,15 @@ class FakeDriver(vensim_driver.BaseDriver):
 
     def hotkey(self, keys):
         self._log("hotkey", keys=keys)
+        if keys == "ctrl+r" and self.model_path:
+            target = Path(self.model_path).parent / "current.vdfx"
+            target.write_bytes(b"fake vdfx " + str(self.shot_count).encode())
+            self.result_file = target
 
     def type_text(self, text):
         self._log("type_text", text=text)
+        if str(text).lower().endswith(".mdl"):
+            self.model_path = str(text)
 
     def click_button(self, window_pattern, label):
         self._log("click_button", window=window_pattern, label=label)
@@ -115,18 +126,33 @@ class FakeDriver(vensim_driver.BaseDriver):
             return None
         return {"hwnd": self.dialog_hwnd, "title": "模拟对话框", "button": button_label}
 
+    def wait_message_dialog(self, timeout=8.0):
+        self._log("wait_message_dialog", timeout=timeout)
+        text = self.message_texts.pop(0) if self.message_texts else "Model is OK."
+        return {"hwnd": self.dialog_hwnd, "title": "Message from Vensim", "texts": [text]}
+
+    def window_title(self, window):
+        return "Vensim PLE : inventory_zh.mdl : Workbench Variable : 库存"
+
+    def close_window(self, window, timeout=3.0):
+        self._log("close_window", window=window)
+        return True
+
     def click_at(self, x, y):
         self._log("click_at", x=x, y=y)
 
     def screenshot(self, path, window=None):
         self._log("screenshot", path=str(path), window=window)
-        tiny_png(path)
+        self.shot_count += 1
+        tiny_png(path, offset=self.shot_count)
         return {
             "path": str(path),
             "width": 80,
             "height": 60,
             "backend": "fake",
             "attempts": [{"backend": "fake", "ok": True, "reason": "模拟图像"}],
+            "within_screen": True,
+            "screen": [1920, 1080],
         }
 
     def wait(self, seconds):
@@ -400,10 +426,13 @@ def test_vensim_info_linux_reports_no_install(capsys):
 
 
 def _procedure(tmp_path, requires=(), steps=None):
+    model = tmp_path / "model_copy.mdl"
+    if not model.exists():
+        model.write_bytes(MODEL.read_bytes())
     data = {
         "schema": 1,
         "title": "测试手册",
-        "model": str(MODEL),
+        "model": str(model),
         "requires": list(requires),
         "steps": steps
         or [
@@ -411,7 +440,7 @@ def _procedure(tmp_path, requires=(), steps=None):
             {
                 "id": "open",
                 "title": "打开模型",
-                "action": {"type": "open_model", "path": str(MODEL)},
+                "action": {"type": "open_model", "path": str(tmp_path / "model_copy.mdl")},
                 "expect": "看到存量流量图",
             },
             {"id": "run", "title": "运行", "action": {"type": "run_simulation"}},
@@ -452,7 +481,7 @@ def test_bundled_procedures_are_valid_and_ple_compatible(tmp_path, capsys):
     assert report["compatible"] is True
     quickstart = vensim_manual.load_procedure(QUICKSTART)
     selftest = vensim_manual.load_procedure(SKILL / "assets/procedures/selftest.json")
-    assert report["steps"] == len(quickstart["steps"]) == 12
+    assert report["steps"] == len(quickstart["steps"]) == 13
     assert len(selftest["steps"]) == 11
     for procedure in (quickstart, selftest):
         kinds = [step["action"]["type"] for step in procedure["steps"]]
@@ -491,12 +520,12 @@ def test_manual_runs_steps_with_fake_driver_and_writes_files(tmp_path):
         tmp_path / "proc.json",
         out,
         driver,
-        model_path=MODEL,
+        model_path=tmp_path / "model_copy.mdl",
         edition="ple",
         exe="C:/fake/vensim.exe",
         log=lambda *_: None,
     )
-    assert report["steps"] == 4 and len(report["screenshots"]) == 3
+    assert report["ok"] is True and report["steps"] == 4 and len(report["screenshots"]) == 3
     for name in ("manual.md", "manual.html", "manual.json"):
         assert (out / name).is_file()
     markdown = (out / "manual.md").read_text(encoding="utf-8")
@@ -522,28 +551,36 @@ def test_manual_runs_steps_with_fake_driver_and_writes_files(tmp_path):
             tmp_path / "proc.json",
             out,
             driver,
-            model_path=MODEL,
+            model_path=tmp_path / "model_copy.mdl",
             edition="ple",
             log=lambda *_: None,
         )
 
 
-def test_manual_step_failure_reports_and_writes_nothing(tmp_path):
+def test_manual_step_failure_is_recorded_honestly(tmp_path):
     procedure = vensim_manual.load_procedure(_procedure(tmp_path))
     driver = FakeDriver(fail_on="hotkey")
     out = tmp_path / "failed"
-    with pytest.raises(vensim_driver.WindowNotFound, match="hotkey"):
-        vensim_manual.run_procedure(
-            procedure,
-            tmp_path / "proc.json",
-            out,
-            driver,
-            model_path=MODEL,
-            edition="ple",
-            exe="C:/fake/vensim.exe",
-            log=lambda *_: None,
-        )
-    assert not (out / "manual.md").exists()
+    report = vensim_manual.run_procedure(
+        procedure,
+        tmp_path / "proc.json",
+        out,
+        driver,
+        model_path=tmp_path / "model_copy.mdl",
+        edition="ple",
+        exe="C:/fake/vensim.exe",
+        log=lambda *_: None,
+    )
+    # 失败步骤如实写进手册（状态 failed + 原因），后续步骤标为 skipped，绝不写 OK
+    assert report["ok"] is False and report["failed_step"] == 2
+    manual = json.loads((out / "manual.json").read_text(encoding="utf-8"))
+    assert manual["ok"] is False and manual["failed_step"] == 2
+    steps = {step["id"]: step for step in manual["steps"]}
+    assert steps["open"]["status"] == "failed"
+    assert "WindowNotFound" in steps["open"]["error"] and "hotkey" in steps["open"]["error"]
+    assert steps["run"]["status"] == "skipped" and steps["quit"]["status"] == "skipped"
+    markdown = (out / "manual.md").read_text(encoding="utf-8")
+    assert "失败" in markdown and "本手册有失败步骤" in markdown
 
 
 def test_capture_and_selftest_with_fake_driver(tmp_path, monkeypatch, capsys):
@@ -571,16 +608,17 @@ def test_capture_and_selftest_with_fake_driver(tmp_path, monkeypatch, capsys):
     )
     report = json.loads((out / "selftest_report.json").read_text(encoding="utf-8"))
     assert report["pass"] is True and report["edition"] == "ple"
+    assert report["result_file"] and report["result_file"].endswith("current.vdfx")
     assert (out / "manual.md").is_file()
-    # 11 步里除 quit 外每步一张截图（含各对话框的解雇步骤）
-    assert len(report["checks"]) == 10
     manual = json.loads((out / "manual.json").read_text(encoding="utf-8"))
-    assert all(
-        step["screenshot"]["backend"] == "fake" for step in manual["steps"] if step["screenshot"]
-    )
-    assert [step["screenshot"]["usable"] for step in manual["steps"] if step["screenshot"]] == [
-        True
-    ] * 10
+    assert manual["ok"] is True
+    shots = [step["screenshot"] for step in manual["steps"] if step["screenshot"]]
+    assert len(shots) >= 6
+    assert all(shot["backend"] == "fake" for shot in shots)
+    assert all(shot["usable"] in (True, None) for shot in shots)  # 无 Pillow 时 None
+    # 截图 + launch/run/quit 的结果检查
+    assert len(report["checks"]) == len(shots) + 3
+    assert all(item["status"] == "PASS" for item in report["checks"])
     capsys.readouterr()
 
 

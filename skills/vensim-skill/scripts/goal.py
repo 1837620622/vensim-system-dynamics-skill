@@ -485,8 +485,9 @@ def stage_study(goal: dict, out: Path, context: dict, invoke) -> dict:
                 "failed", detail={"error": "没有可导出的变量（在 outputs.variables 指定）"}
             )
     formats = ",".join(outputs.get("formats", ["png"]))
-    sizes = outputs.get("sizes", ["1080p"])
-    styles = outputs.get("styles", ["default"])
+    # 默认按 4K（3840×2160）与研究/报告风格出图；用户可在 outputs.sizes / styles 覆盖
+    sizes = outputs.get("sizes", ["4k"])
+    styles = outputs.get("styles", ["report"])
     plot_types = outputs.get("plots", ["lines"])
     artifacts, checks, figures = [], [], []
     if not study:

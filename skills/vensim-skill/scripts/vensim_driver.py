@@ -12,12 +12,15 @@ Unicode 文字、按按钮文字点击对话框按钮、截取窗口 PNG。完�
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import re
 import subprocess  # nosec B404 - 启动本机 Vensim 进程
 import sys
 import time
 from pathlib import Path
+
+_WINFUNCTYPE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
 
 
 class DriverError(RuntimeError):
@@ -76,6 +79,15 @@ def save_usable_image(candidates, path: Path, tolerance: int = 3) -> dict:
         gray = payload.convert("L")
         low, high = gray.getextrema()
         width, height = payload.size
+        if width < 32 or height < 32 or width > 30000 or height > 30000:
+            attempts.append(
+                {
+                    "backend": backend,
+                    "ok": False,
+                    "reason": f"图像尺寸不合理（{width}×{height}）",
+                }
+            )
+            continue
         if low == high:
             attempts.append(
                 {
@@ -94,12 +106,55 @@ def save_usable_image(candidates, path: Path, tolerance: int = 3) -> dict:
                 }
             )
             continue
+        # 半成品窗口/被模态框遮住的目标窗口会出现大片黑色：黑像素占比 > 50% 判不可用
+        histogram = gray.histogram()
+        total = width * height
+        black_pixels = sum(histogram[:24])  # 灰度 0–23 视为黑
+        black_fraction = black_pixels / total if total else 1.0
+        unique_colors = sum(1 for count in histogram if count)
+        if black_fraction > 0.5:
+            attempts.append(
+                {
+                    "backend": backend,
+                    "ok": False,
+                    "reason": (
+                        f"黑像素占比 {black_fraction:.1%} 超过 50%"
+                        f"（窗口可能未绘完或被模态框遮挡，{width}×{height}）"
+                    ),
+                }
+            )
+            continue
+        if unique_colors < 8:
+            attempts.append(
+                {
+                    "backend": backend,
+                    "ok": False,
+                    "reason": f"灰度级只有 {unique_colors} 种（图像近乎空白，{width}×{height}）",
+                }
+            )
+            continue
         path.parent.mkdir(parents=True, exist_ok=True)
         payload.save(path, format="PNG")
         attempts.append(
-            {"backend": backend, "ok": True, "reason": f"灰度 {low}–{high}，{width}×{height}"}
+            {
+                "backend": backend,
+                "ok": True,
+                "reason": (
+                    f"灰度 {low}–{high}，{unique_colors} 级，"
+                    f"黑像素 {black_fraction:.1%}，{width}×{height}"
+                ),
+                "black_fraction": round(black_fraction, 4),
+                "unique_colors": unique_colors,
+            }
         )
-        return {"backend": backend, "width": width, "height": height, "attempts": attempts}
+        return {
+            "backend": backend,
+            "width": width,
+            "height": height,
+            "black_fraction": round(black_fraction, 4),
+            "unique_colors": unique_colors,
+            "attempts": attempts,
+        }
     raise DriverError(
         "没有可用的截图（全黑或全同色的图像不能当成功截图）："
         + "；".join(f"{item['backend']}: {item['reason']}" for item in attempts)
@@ -142,6 +197,21 @@ class BaseDriver:
     def click_at(self, x: int, y: int) -> None:  # pragma: no cover
         """在屏幕坐标 (x, y) 处单击左键（用于工具栏按钮等没有文字按钮的界面）。"""
         raise NotImplementedError
+
+    def window_title(self, window) -> str:  # pragma: no cover
+        return ""
+
+    def close_window(self, window, timeout: float = 3.0) -> bool:  # pragma: no cover
+        """向窗口发 WM_CLOSE 并等待消失；返回窗口是否已关闭。"""
+        return False
+
+    def dialog_texts(self, window) -> list[str]:  # pragma: no cover
+        """返回对话框里的文本控件内容（Static 等），供自检核对「Model is OK.」之类的结果。"""
+        return []
+
+    def wait_message_dialog(self, timeout: float = 8.0):  # pragma: no cover
+        """等待 Vensim 的结果/询问对话框（Message from Vensim 等），返回 {hwnd,title,texts} 或 None。"""
+        return None
 
     def wait(self, seconds: float) -> None:  # pragma: no cover
         time.sleep(max(0.0, seconds))
@@ -259,7 +329,7 @@ class WindowsDriver(BaseDriver):
                 windows[hwnd] = title
             return True
 
-        callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        callback_type = _WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
         self.user32.EnumWindows(callback_type(callback), 0)
         return windows
 
@@ -279,36 +349,100 @@ class WindowsDriver(BaseDriver):
             windows.append((int(hwnd), buffer.value.strip()))
             return True
 
-        callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        callback_type = _WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
         self.user32.EnumWindows(callback_type(callback), 0)
         return windows
 
-    def _find_child_button(self, parent_hwnd: int, wanted: str):
-        """在顶层窗口的子窗口里找文字匹配的按钮（去掉 & 助记符，包含匹配）；返回子窗口句柄或 None。"""
+    def _window_class(self, hwnd: int) -> str:
         import ctypes
 
-        wanted_clean = wanted.strip().lower().lstrip("&")
-        found = []
+        buffer = ctypes.create_unicode_buffer(256)
+        self.user32.GetClassNameW(hwnd, buffer, 256)
+        return buffer.value
+
+    def _find_child_button(self, parent_hwnd: int, wanted: str):
+        """在顶层窗口的子窗口里按按钮文字找 Button 类控件（去掉 & 助记符；精确相等优先）。
+
+        只在 class 含 Button 的控件里找，避免点到 Static 文本（Wine 实测「Model is OK.」
+        对话框里的 Static 会被子串匹配命中，BM_CLICK 发给它关不掉对话框）。
+        """
+        import ctypes
+
+        wanted_clean = wanted.strip().lower().replace("&", "")
+        exact, partial = [], []
 
         def callback(hwnd, _lparam):
+            class_name = self._window_class(hwnd)
+            if "button" not in class_name.lower():
+                return True
             length = self.user32.GetWindowTextLengthW(hwnd)
-            if length > 0:
-                buffer = ctypes.create_unicode_buffer(length + 1)
-                self.user32.GetWindowTextW(hwnd, buffer, length + 1)
-                text = buffer.value.strip().lower().replace("&", "")
-                text_clean = text.lstrip("&")
-                if text_clean and (
-                    text_clean == wanted_clean
-                    or wanted_clean in text_clean
-                    or text_clean in wanted_clean
-                ):
-                    found.append(int(hwnd))
-                    return False
+            if length <= 0:
+                return True
+            buffer = ctypes.create_unicode_buffer(length + 1)
+            self.user32.GetWindowTextW(hwnd, buffer, length + 1)
+            text_clean = buffer.value.strip().lower().replace("&", "")
+            if text_clean == wanted_clean:
+                exact.append((int(hwnd), class_name))
+                return False
+            if text_clean and (wanted_clean in text_clean or text_clean in wanted_clean):
+                partial.append((int(hwnd), class_name))
             return True
 
-        callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        callback_type = _WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
         self.user32.EnumChildWindows(parent_hwnd, callback_type(callback), 0)
-        return found[0] if found else None
+        chosen = exact or partial
+        return chosen[0] if chosen else None
+
+    def child_texts(self, hwnd: int) -> list[str]:
+        """返回窗口子控件的文本（Static / Button 等），按出现顺序去重。"""
+        import ctypes
+
+        texts = []
+
+        def callback(child, _lparam):
+            length = self.user32.GetWindowTextLengthW(child)
+            if length > 0:
+                buffer = ctypes.create_unicode_buffer(length + 1)
+                self.user32.GetWindowTextW(child, buffer, length + 1)
+                value = buffer.value.strip()
+                if value and value not in texts:
+                    texts.append(value)
+            return True
+
+        callback_type = _WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        self.user32.EnumChildWindows(hwnd, callback_type(callback), 0)
+        return texts
+
+    def dialog_texts(self, window) -> list[str]:
+        hwnd = window if isinstance(window, int) else self.find_window(window)
+        return self.child_texts(hwnd)
+
+    def window_title(self, window) -> str:
+        import ctypes
+
+        hwnd = window if isinstance(window, int) else self.find_window(window)
+        if not self.user32.IsWindow(hwnd):
+            return ""
+        length = self.user32.GetWindowTextLengthW(hwnd)
+        buffer = ctypes.create_unicode_buffer(length + 1)
+        self.user32.GetWindowTextW(hwnd, buffer, length + 1)
+        return buffer.value
+
+    def wait_message_dialog(
+        self,
+        timeout: float = 8.0,
+        title_pattern: str = r"Message from Vensim|Units Checking|Question from Vensim",
+    ):
+        """等待 Vensim 的结果/询问对话框并读取其中文本（静态文本 + 按钮文字）。"""
+        regex = re.compile(title_pattern, re.IGNORECASE)
+        deadline = time.monotonic() + max(0.0, timeout)
+        while True:
+            for hwnd, title in self.visible_windows():
+                if regex.search(title or ""):
+                    return {"hwnd": hwnd, "title": title, "texts": self.child_texts(hwnd)}
+            if time.monotonic() >= deadline:
+                return None
+            self.wait(0.25)
 
     def dismiss_dialog(self, button_label: str, window_pattern=None, timeout: float = 10.0):
         """扫描可见顶层窗口（按需过滤标题），找含 button_label 的按钮并 BM_CLICK。
@@ -326,7 +460,7 @@ class WindowsDriver(BaseDriver):
                     continue
                 button = self._find_child_button(hwnd, button_label)
                 if button is not None:
-                    self.user32.SendMessageW(button, 0x00F5, 0, 0)  # BM_CLICK
+                    self.user32.SendMessageW(button[0], 0x00F5, 0, 0)  # BM_CLICK
                     self.wait(self.settle_seconds)
                     return {"hwnd": hwnd, "title": title or "", "button": button_label}
             if time.monotonic() >= deadline:
@@ -341,17 +475,43 @@ class WindowsDriver(BaseDriver):
         self.user32.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
         self.wait(self.settle_seconds)
 
+    @staticmethod
+    def _is_startup_window(title: str) -> bool:
+        """启动时的 Splash/About、更新提示、结果消息框等不是主窗口。"""
+        value = (title or "").lower()
+        return any(
+            marker in value
+            for marker in (
+                "vensim splash",
+                "about vensim",
+                "check for updates",
+                "message from vensim",
+                "question from vensim",
+                "units checking",
+                "save graph",
+                "name of model",
+            )
+        )
+
     def find_window(self, pattern: str, timeout: float = 30.0):
         regex = re.compile(pattern, re.IGNORECASE)
         deadline = time.monotonic() + max(0.0, timeout)
         last_titles = []
+        wants_dialog = bool(re.search(r"splash|about|updates|message|question", pattern, re.I))
         while True:
             found = self._titles()
             last_titles = list(found.values())
             for hwnd, title in found.items():
-                if regex.search(title):
-                    self._windows[hwnd] = title
-                    return hwnd
+                if not regex.search(title):
+                    continue
+                # 泛化的 "Vensim" 会先命中先后出现的 Splash/About，这里默认跳过它们
+                if not wants_dialog and self._is_startup_window(title):
+                    continue
+                if title.strip().lower() == "vensim":
+                    # 启动初期标题只有 "Vensim" 的临时窗口（未加载完），继续等真正的标题
+                    continue
+                self._windows[hwnd] = title
+                return hwnd
             if time.monotonic() >= deadline:
                 preview = " | ".join(last_titles[:15])
                 raise WindowNotFound(
@@ -367,7 +527,12 @@ class WindowsDriver(BaseDriver):
 
     def focus(self, window) -> None:
         hwnd = window if isinstance(window, int) else self.find_window(window)
-        self.user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        # 只在最小化时恢复；已最大化/正常窗口不能被 SW_RESTORE 缩回 800×600（Wine 实测）
+        if self.user32.IsIconic(hwnd):
+            self.user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        else:
+            self.user32.ShowWindow(hwnd, 5)  # SW_SHOW 不改尺寸
+        self.user32.BringWindowToTop(hwnd)
         self.user32.SetForegroundWindow(hwnd)
         self.wait(self.settle_seconds)
 
@@ -445,28 +610,31 @@ class WindowsDriver(BaseDriver):
         self.wait(self.settle_seconds)
 
     def click_button(self, window_pattern: str, label: str) -> None:
-        import ctypes
-
         dialog = self.find_window(window_pattern, timeout=5.0)
-        wanted = label.lower()
-        clicked = []
-
-        def callback(hwnd, _lparam):
-            length = self.user32.GetWindowTextLengthW(hwnd)
-            buffer = ctypes.create_unicode_buffer(length + 1)
-            if length:
-                self.user32.GetWindowTextW(hwnd, buffer, length + 1)
-            text = buffer.value.strip().lower()
-            if text and (wanted in text or text in wanted):
-                clicked.append(hwnd)
-            return True
-
-        callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-        self.user32.EnumChildWindows(dialog, callback_type(callback), 0)
-        if not clicked:
-            raise DriverError(f"对话框 /{window_pattern}/ 里没有文字包含 “{label}” 的按钮")
-        self.user32.SendMessageW(clicked[0], 0x00F5, 0, 0)  # BM_CLICK
+        found = self._find_child_button(dialog, label)
+        if found is None:
+            raise DriverError(f"对话框 /{window_pattern}/ 里没有文字匹配 “{label}” 的按钮控件")
+        self.user32.SendMessageW(found[0], 0x00F5, 0, 0)  # BM_CLICK
         self.wait(self.settle_seconds)
+
+    def close_window(self, window, timeout: float = 3.0) -> bool:
+        """发 WM_CLOSE 并等待窗口消失（Wine 下 Alt+F4 不可靠）。"""
+        if isinstance(window, int):
+            hwnd = window
+        else:
+            try:
+                hwnd = self.find_window(window, timeout=1.0)
+            except WindowNotFound:
+                return True
+        if not self.user32.IsWindow(hwnd):
+            return True
+        self.user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        deadline = time.monotonic() + max(0.0, timeout)
+        while time.monotonic() < deadline:
+            if not self.user32.IsWindow(hwnd) or not self.user32.IsWindowVisible(hwnd):
+                return True
+            self.wait(0.2)
+        return not (self.user32.IsWindow(hwnd) and self.user32.IsWindowVisible(hwnd))
 
     # -- 截图 -------------------------------------------------------------
     def _grab_window_image(self, hwnd: int, width: int, height: int, print_flag):
@@ -547,6 +715,20 @@ class WindowsDriver(BaseDriver):
         width, height = rect.right - rect.left, rect.bottom - rect.top
         if width <= 0 or height <= 0:
             raise DriverError(f"窗口尺寸异常: {width}×{height}")
+        # 虚拟屏幕范围（多显示器合并）：窗口完全落在屏幕外说明句柄/坐标异常，不应当成成功截图
+        screen_left = self.user32.GetSystemMetrics(76)
+        screen_top = self.user32.GetSystemMetrics(77)
+        screen_width = self.user32.GetSystemMetrics(78)
+        screen_height = self.user32.GetSystemMetrics(79)
+        within_screen = True
+        if screen_width > 0 and screen_height > 0:
+            tolerance_px = 4
+            within_screen = (
+                rect.left >= screen_left - tolerance_px
+                and rect.top >= screen_top - tolerance_px
+                and rect.right <= screen_left + screen_width + tolerance_px
+                and rect.bottom <= screen_top + screen_height + tolerance_px
+            )
         candidates = []
         for backend, flag in (
             ("printwindow_pw_renderfullcontent", 2),
@@ -568,8 +750,13 @@ class WindowsDriver(BaseDriver):
             "width": info["width"],
             "height": info["height"],
             "hwnd": int(hwnd),
+            "title": self.window_title(int(hwnd)),
             "backend": info["backend"],
             "attempts": info["attempts"],
+            "black_fraction": info.get("black_fraction"),
+            "unique_colors": info.get("unique_colors"),
+            "within_screen": within_screen,
+            "screen": [screen_width, screen_height] if screen_width > 0 else None,
             "sha256": hashlib.sha256(data).hexdigest(),
         }
 
@@ -631,6 +818,23 @@ def _load_windlls():
             ctypes.c_ssize_t,
         ]
         user32.EnumChildWindows.restype = wintypes.BOOL
+        user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetClassNameW.restype = ctypes.c_int
+        user32.IsIconic.argtypes = [wintypes.HWND]
+        user32.IsIconic.restype = wintypes.BOOL
+        user32.BringWindowToTop.argtypes = [wintypes.HWND]
+        user32.BringWindowToTop.restype = wintypes.BOOL
+        user32.IsWindow.argtypes = [wintypes.HWND]
+        user32.IsWindow.restype = wintypes.BOOL
+        user32.PostMessageW.argtypes = [
+            wintypes.HWND,
+            ctypes.c_uint,
+            ctypes.c_size_t,
+            ctypes.c_ssize_t,
+        ]
+        user32.PostMessageW.restype = wintypes.BOOL
+        user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+        user32.GetSystemMetrics.restype = ctypes.c_int
         user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
         user32.SetCursorPos.restype = wintypes.BOOL
         user32.mouse_event.argtypes = [

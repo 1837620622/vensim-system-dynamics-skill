@@ -171,10 +171,18 @@ def execute_experiment(
     plot_style="auto",
     protected=(),
     plot_config=None,
+    theme="default",
+    size=None,
+    x_variable=None,
 ):
     from result_plotting import output_paths
 
     protected = [*protected, *([plot_config] if plot_config else [])]
+    if plot and plot_style == "phase":
+        if not x_variable:
+            raise ValueError("相位图（--plot-style phase）需要 --x-var 指定横轴变量")
+        if x_variable in (spec.get("variables") or []):
+            raise ValueError("--x-var 不能同时出现在实验的 variables 里")
     document = MdlDocument.read(model)
     fingerprint = hashlib.sha256(document.raw).hexdigest()
     equations = parse_equations(document.semantic_text, expand=False)
@@ -194,7 +202,11 @@ def execute_experiment(
     ):
         raise ValueError("请在 variables 中列出要输出的变量")
     outputs = [output / "series.csv", output / "summary.csv", output / "experiment.json"]
-    plot_paths, plot_manifest = output_paths(plot, variables, formats) if plot else ([], None)
+    plot_paths, plot_manifest = (
+        output_paths(plot, variables, formats, combined=plot_style == "grid")
+        if plot
+        else ([], None)
+    )
     plots = [path for _, path in plot_paths] + ([plot_manifest] if plot_manifest else [])
     preflight_outputs(outputs + plots, [model, *protected])
     time = spec.get("time", {})
@@ -219,9 +231,12 @@ def execute_experiment(
     if points * len(runs) * len(variables) > MAX_EXPERIMENT_VALUES:
         raise ValueError("实验输出过大，请缩短仿真区间、增大保存间隔或减少参数组合")
     series, summary, manifest, results = [], [], [], []
+    run_variables = list(variables)
+    if plot and plot_style == "phase" and x_variable not in run_variables:
+        run_variables.append(x_variable)
     for run in runs:
         _check_model_identity(model, fingerprint)
-        result = run_model(model, variables, backend=backend, params=run["params"], **time)
+        result = run_model(model, run_variables, backend=backend, params=run["params"], **time)
         _check_model_identity(model, fingerprint, result)
         # 按后端实际返回的保存点数再核一次输出规模（PySD 的时间网格可能与估算不同）
         actual_values = len(result.times) * len(runs) * len(variables)
@@ -282,6 +297,9 @@ def execute_experiment(
             inputs=[model, *protected, *outputs],
             overwrite=False,
             plot_config=plot_config,
+            theme=theme,
+            size=size,
+            x_variable=x_variable,
         )
         if plot
         else None
@@ -403,6 +421,9 @@ def main(argv=None):
             args.plot_style,
             protected=[args.spec],
             plot_config=args.plot_config,
+            theme=args.theme,
+            size=args.size,
+            x_variable=args.x_var,
         )
     else:
         report = convergence(args.model, args.var, args.output, args.tolerance)

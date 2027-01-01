@@ -17,8 +17,15 @@
 | [物料与信息延迟](https://www.vensim.com/documentation/mgu09_material_and_information_delays.html)、[DELAY3](https://www.vensim.com/documentation/fn_delay3.html) | 物料延迟按阶段管道存量实现，与信息平滑分开 |
 | [Payoff Computation](https://www.vensim.com/documentation/payoffcomputation.html) | Vensim 的 payoff 按 TIME STEP 累积，本工具在保存点上用梯形法，两者不同 |
 | [Number lines](https://www.vensim.com/documentation/20736.html) | 结果图的数字编号曲线样式 |
+| [Keyboard Shortcuts](https://vensim.com/documentation/shortcuts.html) | 过程文件里的快捷键（Ctrl+O 打开、Ctrl+R 仿真、Ctrl+T Check Model、Ctrl+U Units Check、Ctrl+E 进入 simulation setup、PageUp/PageDown 切视图） |
+| [Supported Commands](https://www.vensim.com/documentation/ref_cmd_supported.html)、[Command Use Summary](https://www.vensim.com/documentation/ref_cmd_table.html)、[Command Files](https://www.vensim.com/documentation/25670.html) | `vensim-script` 的命令行（`SPECIAL>LOADMODEL`、`SPECIAL>CLEARRUNS`、`SIMULATE>READCIN`、`SIMULATE>RUNNAME`、`MENU>RUN\|O`、`SPECIAL>READCUSTOM`） |
+| [Graph Tool Keywords](https://www.vensim.com/documentation/24000.html)、[File Format](https://www.vensim.com/documentation/23985.html) | `.vgd` 自定义图的 `:GRAPH`/`:TITLE`/`:X-AXIS`/`:SCALE`/`:VAR`/`:DATASET run\|label`/`:UNITS` 写法与标签逗号限制 |
+| [Constant Input Files](https://www.vensim.com/documentation/cin_files.html)、[Custom Graph Control Panel](https://www.vensim.com/documentation/customgraphcontrol.html)、[Model Menu](https://www.vensim.com/documentation/24070.html) | `.cin` 变更文件与独立 `.vgd` 图集的版本边界，见 [VENSIM_EDITIONS.md](VENSIM_EDITIONS.md) |
+| [Comparison Chart](https://vensim.com/comparison-chart-for-vensim-configurations/)、[DSS Supplement](https://vensim.com/documentation/dss_supplement.html) | 版本功能矩阵与门控（命令脚本仅 DSS），见 [VENSIM_EDITIONS.md](VENSIM_EDITIONS.md) |
 
 ## 系统动力学文献
+
+符号、布局与结果图规范汇总见 [NOTATION.md](NOTATION.md)；版本功能矩阵见 [VENSIM_EDITIONS.md](VENSIM_EDITIONS.md)。
 
 - Sterman, J. D. (2000). *Business Dynamics: Systems Thinking and Modeling for a Complex World*. McGraw-Hill. 存量—流量画法、因果回路与极性；模型检验的测试清单见其中“验证与模型检验”部分。
 - Sterman, J. D. *Fine-Tuning Your Causal Loop Diagrams*, [Part I](https://thesystemsthinker.com/fine-tuning-your-causal-loop-diagrams-part-i/)、[Part II](https://thesystemsthinker.com/fine-tuning-your-causal-loop-diagrams-part-ii/). The Systems Thinker. 重要回路用圆形或椭圆路径、减少交叉、变量周围不加圆圈或六边形（Part II）；一次呈现复杂图会难以看清回路，应拆开画（Part II）。R/B 标在回路内部是本工具的排版约定。

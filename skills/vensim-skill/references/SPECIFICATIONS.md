@@ -81,3 +81,13 @@
 ## 结果图配置
 
 见 [RESULT_PLOTS.md](RESULT_PLOTS.md#调整样式) 与 [plot_config.json](../assets/templates/plot_config.json)。
+命令行另有 `--size`（1080p/2k/4k/宽x高）、`--style default|plain|report`、`--plot-style auto|lines|band|phase|grid`、`--x-var`（相位图横轴变量）。
+
+## 操作过程文件（`manual` / `vensim-selftest`）
+
+字段、动作类型与示例见 [assets/procedures/README.md](../assets/procedures/README.md)。要点：
+
+- 顶层：`schema`、`title`、`subtitle`/`author`/`description`、`model`、`edition_required`（`ple`/`ple+`/`pro`/`dss`）、`requires`（功能键列表）、`steps`。
+- 步骤：`id`、`title`、`instruction`、`expect`、`action`（含 `type` 与参数）、`requires`、`screenshot`、`settle_seconds`、`notes`。
+- 动作：`launch`、`open_model`、`hotkey`、`type`、`click`、`wait_window`、`wait_seconds`、`screenshot`、`check_model`、`units_check`、`simulation_setup`、`run_simulation`、`switch_view`、`command_script`（仅 DSS）、`quit`。
+- 功能键与版本矩阵见 [VENSIM_EDITIONS.md](VENSIM_EDITIONS.md)；不兼容时 `manual --check` 返回 1 并列出版本依据。

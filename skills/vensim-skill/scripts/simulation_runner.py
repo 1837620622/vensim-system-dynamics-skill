@@ -351,10 +351,33 @@ def run_model(
         raise ValueError(f"不支持的仿真后端: {backend}")
     if hashlib.sha256(path.read_bytes()).hexdigest() != fingerprint:
         raise ValueError("仿真期间源模型发生变化，结果已拒绝发布")
+    # 完整导出参数：除本次覆盖值外，记录模型里全部数值常量（含被覆盖后的生效值）和存量初值表达式
+    model_constants = {}
+    stock_initials = {}
+    for name, equation in originals.items():
+        if name in CONTROL_NAMES or equation.is_lookup:
+            continue
+        if equation.integ_flow is not None:
+            stock_initials[name] = {
+                "initial": equation.integ_init_expr,
+                "unit": equation.unit or "",
+            }
+            continue
+        try:
+            value = float(equation.rhs)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(value):
+            model_constants[name] = {"value": value, "unit": equation.unit or ""}
+    from version import __version__ as skill_version
+
     result.metadata = {
+        "skill_version": skill_version,
         "backend": backend,
         "model_sha256": fingerprint,
         "parameters": params,
+        "model_constants": model_constants,
+        "stock_initials": stock_initials,
         "initial_time": t0,
         "time_step": dt,
         "final_time": tf,

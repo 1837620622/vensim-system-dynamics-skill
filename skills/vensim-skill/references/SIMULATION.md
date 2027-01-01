@@ -52,7 +52,17 @@ PySD 在临时目录翻译模型，不在模型旁边留下 `.py` 文件；引�
 
 两个 Python 实现一致，不代表与 Vensim 逐点相同，涉及特殊函数时仍要在 Vensim 里核对。PySD 解析不了部分老版本官方示例（报语法错误）和带数组的模型，这时只能用内置引擎或 Vensim。
 
-每次仿真除 CSV 外还写一个 `.run.json`，记录模型哈希、后端与版本、积分方法、时间设置、参数覆盖和诊断状态。`plot-data` 读取 CSV 时会核对这个清单：哈希对不上、标记为诊断结果、时间单位冲突时停止出图。
+每次仿真除数据外还写一个 `.run.json`，记录模型哈希、后端与版本、skill 版本、积分方法、时间设置、参数覆盖（`parameters`）、模型全部数值常量（`model_constants`，含被覆盖后的生效值）、存量初值表达式（`stock_initials`）、导出变量的单位与诊断状态。`plot-data` 读取 CSV 时会核对这个清单：哈希对不上、标记为诊断结果、时间单位冲突时停止出图。
+
+数据导出格式：
+
+```bash
+./skill.sh simulate model.mdl --var 库存 --output results/base.csv          # 宽表 Time,变量...（默认）
+./skill.sh simulate model.mdl --var 库存 --output results/base_long.csv --long   # 长表 Scenario,Time,Variable,Value，plot-data 可直接读回
+./skill.sh simulate model.mdl --var 库存 --output results/base.json --format json  # 结构化 JSON：metadata + time + variables{unit, values}
+```
+
+JSON 导出的 `metadata` 就是运行清单内容（除文件自身的 `source_data_sha256` 在写入后补记）；清单文件与数据文件同名加 `.run.json`（如 `base.json.run.json`）。
 
 ## 批量实验
 

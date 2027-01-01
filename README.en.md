@@ -2,7 +2,7 @@
 
 [![Validate skill](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml/badge.svg)](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml)
 [![Release](https://img.shields.io/github/v/release/1837620622/vensim-system-dynamics-skill)](https://github.com/1837620622/vensim-system-dynamics-skill/releases/latest)
-![Version](https://img.shields.io/badge/version-2.7.4-2f6f9f)
+![Version](https://img.shields.io/badge/version-2.8.0-2f6f9f)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)
 ![License](https://img.shields.io/badge/license-source--available%20%7C%20commercial%20paid-8a8a8a)
 
@@ -79,9 +79,19 @@ Parameters sit next to the variable they act on, R/B loop markers sit in the mid
 | --- | --- |
 | ![Scenarios](docs/assets/inventory_scenarios.png) | ![Bands](docs/assets/inventory_monte_carlo.png) |
 
-No title by default, a thin frame with inward ticks and no grid; curves differ by both colour and line style so they survive black-and-white printing. Many samples become 5–95% and 25–75% bands. The style follows Rahmandad and Sterman (2012).
+No title by default, a thin frame with inward ticks and no grid; curves differ by both colour and line style so they survive black-and-white printing. Many samples become 5–95% and 25–75% bands. The style follows Rahmandad and Sterman (2012); sources for notation and layout are listed in [NOTATION.md](skills/vensim-skill/references/NOTATION.md) (Chinese).
 
-Diagrams on this page are rendered from the MDL by the `preview` command; text widths are estimated and differ slightly from Vensim.
+Output size and style are selectable (`--size`, `--style`; all rendered from the bundled example model):
+
+| `--style default` (1080p) | `--style plain` (1080p) | `--style report` (1080p) |
+| --- | --- | --- |
+| ![default](docs/assets/style_default.png) | ![plain](docs/assets/style_plain.png) | ![report](docs/assets/style_report.png) |
+
+4K (`--size 4k`, 3840×2160, `--style report`): [docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png); there are also `--plot-style phase` (phase plot) and `grid` (small multiples).
+
+Structure diagrams: `preview` renders SVG/HTML/PNG from the MDL sketch geometry; PNG supports 1080p/2k/4K (the `ev_adoption_zh` picture below is the real `preview --size 4k` output, 3840×2160; text widths are estimated and differ slightly from Vensim).
+
+![EV adoption 4K structure diagram](docs/assets/ev_adoption_zh_4k.png)
 
 ## Install
 
@@ -121,6 +131,8 @@ Once installed, describe the task to your agent, e.g. "build an inventory model 
 ./skill.sh visual work/inventory.mdl --strict
 ./skill.sh check work/inventory.mdl --strict
 ./skill.sh simulate work/inventory.mdl --var 库存 --output results/base.csv
+./skill.sh diagnose work/inventory.mdl --dt-check --output results/diagnose.json
+./skill.sh graph work/inventory.mdl --var 库存 --output figures/stock_4k.png --size 4k --style report
 ./skill.sh experiment work/inventory.mdl --spec assets/templates/inventory_scenarios.json \
   --output-dir results/scenarios --plot figures/scenarios.png
 
@@ -141,14 +153,47 @@ Commands refuse to overwrite existing outputs; use a new name when re-running. `
 | Build | `build` `fix` | Generates an MDL from a JSON spec of stocks, flows, equations and units, then lays it out and checks polarity, signing every information link `+/-` (constant and stock-initial links included) and listing pasteable `links` entries for any it cannot derive; draws R/B loop markers for the declared loops it can verify, or suggests pasteable loop entries when none are declared; splits views by subsystem with automatic shadow variables; `fix` fills units, drops broken arrows and marks unused outputs as Supplementary on explicit options, and `fix --apply-polarity` writes derivable `+/-` signs onto unsigned arrows of an existing model; `build` and `cld` exit with code 1 when any arrow lacks a sign (`--allow-unsigned` for drafts) |
 | Causal loop diagrams | `cld` | From the same model JSON, one causal loop diagram per subsystem plus an overall one: plain-text variables, `+/-` links, R/B markers on verified loops, laid out like `build` |
 | Check | `inspect` `audit` `check` `units` | Sketch objects, broken references, undefined variables, initialisation loops, missing units; `check --strict` also requires no Vensim USE FLAG (variables nothing uses) and a polarity sign on every information link, failing on any unsigned one |
-| Layout | `layout` `visual` `preview` | Four modes (below); `visual --strict` checks crossings, text overlap, too-short arrows and the `<Time>` slot; `preview` writes a sketch as HTML with estimated text widths, for locating problems only |
+| Diagnose | `diagnose` (alias `debug`) | Structured JSON report: parsing/syntax, undefined variables, cycles, time settings, missing units and definite dimensional mismatches, unsigned arrows, broken arrows, non-native clouds, base-run failures and non-finite values / extreme magnitudes / negative stocks; `--dt-check` runs dt convergence; every issue carries a suggestion and the matching fix command |
+| Layout | `layout` `visual` `preview` | Four modes (below); `visual --strict` checks crossings, text overlap, too-short arrows and the `<Time>` slot; `preview` writes sketch SVG/HTML or renders PNG from the sketch geometry (`--size 1080p|2k|4k|WxH`, `--view` for multi-view models); text widths are estimated, for locating problems and structure previews |
 | Feedback | `feedback` | Signs of partial derivatives from the equations, checked against arrow `+/-` and declared R/B loops; unsigned arrows get a suggested sign with its source (equation or numeric) |
-| Simulate | `simulate` `crosscheck` `convergence` | Built-in Euler engine; point-by-point comparison with PySD; dt, dt/2, dt/4 convergence |
+| Simulate | `simulate` `crosscheck` `convergence` | Built-in Euler engine; `simulate` exports wide/long CSV (`--long`) or structured JSON (`--format json`, with all run settings); point-by-point comparison with PySD; dt, dt/2, dt/4 convergence |
 | Experiments | `experiment` | Named scenarios, one-at-a-time perturbation, grid, Monte Carlo |
 | Calibration and policy | `calibrate` `optimize` | SciPy differential evolution with bounds, constraints and a simulation budget |
-| Plots | `graph` `compare` `plot-data` `vensim-script` | PNG at 300 dpi in Vensim DSS style plus optional PDF and SVG; `vensim-script` writes native Vensim graph and run scripts; a manifest records data hashes and every setting |
+| Plots | `graph` `compare` `plot-data` `vensim-script` | PNG at 300 dpi in Vensim DSS style, `--size 1080p\|2k\|4k\|WxH`, `--style default\|plain\|report`, `--plot-style lines\|band\|phase\|grid`, plus optional PDF and SVG; `vensim-script` writes native Vensim graph and run scripts; a manifest records data hashes, fonts, pixel size and every setting |
+| Vensim desktop (Windows) | `vensim-info` `capture` `manual` `vensim-selftest` | Detect the local Vensim install, version and edition and gate on Ventana's official feature matrix; capture a Vensim window as PNG; run a procedure JSON step by step on Vensim, screenshot each step and assemble a Markdown/HTML/JSON manual; one-command self-test (open example → Check Model → Units Check → simulate → screenshots → mini manual) |
 
 Every run writes a `.run.json` with the model hash, backend version, integration method and time settings. Plotting checks it and refuses to plot stale data from a model that has since changed.
+
+## Diagnose
+
+`diagnose` writes a structured JSON report (`--output`) grouping static, unit, polarity, sketch and numeric problems, each with a suggested command:
+
+```bash
+./skill.sh diagnose work/inventory.mdl --output results/diagnose.json --dt-check
+```
+
+- Static: MDL readability/parsing, expression syntax and unknown functions, undefined variables (including names in untaken branches), cycles, missing time controls and time settings.
+- Units: missing units; definite dimensional mismatches (addition/IF branches with different units, INTEG flow × time ≠ stock unit); unknown functions are skipped rather than guessed.
+- Sketch: unsigned arrows (object ID and direction listed, pointing to `fix --apply-polarity`), broken arrows, non-native clouds.
+- Numeric: whether the base run completes; non-finite values, extreme magnitudes (\|value\| > 1e12), negative stocks; `--set name=value` diagnoses parameter overrides; `--dt-check` runs dt, dt/2, dt/4 convergence.
+- Native checks (Check Model / Units Check screenshots): this command does not replace Vensim; run `vensim-selftest` or `manual` on a Windows machine with Vensim to keep the screenshots.
+
+## Vensim desktop manual and screenshots (Windows)
+
+Requires a local Vensim install (PLE, PLE+, Professional or DSS). `vensim-info` reads Windows uninstall registry keys and executable version resources (or macOS app plists) to identify version and edition, and gates on Ventana's official comparison chart (matrix, shortcuts and detection sources: [VENSIM_EDITIONS.md](skills/vensim-skill/references/VENSIM_EDITIONS.md)):
+
+```bash
+./skill.sh vensim-info                                        # installs, versions, editions, capabilities/missing features
+./skill.sh vensim-selftest --output-dir results/selftest      # open example → Check → Units → simulate → screenshots → mini manual
+./skill.sh capture --output figures/vensim_window.png         # capture the current Vensim window
+./skill.sh manual assets/procedures/quickstart_inventory_zh.json --output-dir results/manual
+./skill.sh manual assets/procedures/quickstart_inventory_zh.json --check --edition ple   # static check + gating on any platform
+```
+
+- A procedure JSON ([assets/procedures/README.md](skills/vensim-skill/assets/procedures/README.md)) declares each step's action (launch, open model, hotkey, type, click button, wait for window, Check Model, Units Check, Simulation Setup, run, switch view, command script, quit), instruction and expected result; after each step a lossless PNG screenshot is saved by step number.
+- `manual` writes `manual.md`, `manual.html`, `manual.json` and `images/NN_*.png`, with a model parameter table (time settings, stock initials, numeric constants, units), the model SHA-256 and the environment. It stops at the first failing step and names it.
+- Edition gating: DSS-only actions (command scripts) fail on PLE/PLE+/Professional with the official source quoted; `.cin` changes files and standalone `.vgd` graphsets carry the same official edition limits.
+- Limits: the real window driver of `capture`/`manual`/`vensim-selftest` is Windows-only, and this repository's CI and test environment have no Vensim — only procedure parsing, edition gating, manual assembly and error paths are tested (with a fake driver); run `vensim-selftest` first on a real machine. An optional smoke test on GitHub Actions Windows runners is described in [docs/SMOKE_WINDOWS.md](docs/SMOKE_WINDOWS.md).
 
 ## Layout rules
 
@@ -186,6 +231,7 @@ skills/vensim-skill/
 ├── references/           rule documents loaded on demand
 ├── assets/templates/     JSON templates for models, experiments, layout, plots
 ├── assets/examples/      three Chinese example MDLs
+├── assets/procedures/    desktop procedure JSON (self-test, quick start)
 ├── assets/reference_models/  seven textbook models and their licences
 └── requirements/         optional dependencies and version floors
 tests/                    regression tests
@@ -200,6 +246,8 @@ docs/                     development notes and README images
 - Text widths and wrapping are estimates; Vensim has the final say on appearance.
 - Without Vensim installed you can deliver the MDL and the check report only, and must state that it was not verified in Vensim; native Vensim result graphs and Check Model / Units Check need a machine with Vensim.
 - The command script (`.cmd`) written by `vensim-script` runs only in Vensim DSS, and `.cin` changes files are not supported in PLE or PLE Plus (Ventana documentation); on those editions use `graph` / `plot-data` instead.
+- The real window driver behind `capture`/`manual`/`vensim-selftest` is a Windows implementation; this repository's test environment has no Vensim, so real-machine behaviour (window responses, screenshot content) must be verified with `vensim-selftest` on the target machine; on CI hosts without an interactive desktop the screenshot may be all black or uniform, which `vensim-selftest` reports honestly.
+- Procedure hotkeys follow Ventana's Keyboard Shortcuts page (Ctrl+O/R/T/U/E, PageUp/PageDown, Alt+F4); custom key settings or some versions may need adjustments.
 
 ## Development
 

@@ -222,12 +222,335 @@ def view_svg(view, lines, show_ids=False):
     return "\n".join(parts)
 
 
-def render_preview(path: Path, output: Path, compare_with: Path | None = None, show_ids=False):
+def _cloud_polygon(x, y, w, h):
+    points = _cloud_points(x, y, w, h)
+    pairs = [tuple(map(float, item.split(","))) for item in points.split()]
+    del pairs[-1]  # 最后一个点与起点重合，铺画多边形时可省略
+    return pairs
+
+
+def _arrowhead(tip, tail, length, width):
+    """返回以 tip 为尖端、方向从 tail 到 tip 的三角形顶点。"""
+    dx, dy = tip[0] - tail[0], tip[1] - tail[1]
+    norm = math.hypot(dx, dy) or 1.0
+    ux, uy = dx / norm, dy / norm
+    bx, by = tip[0] - ux * length, tip[1] - uy * length
+    px, py = -uy * width / 2, ux * width / 2
+    return [(tip[0], tip[1]), (bx + px, by + py), (bx - px, by - py)]
+
+
+def _loop_arc_points(x, y, radius, clockwise, steps=48):
+    gap = math.radians(50)
+    start = -math.pi / 2 + (gap / 2 if clockwise else -gap / 2)
+    sweep = (math.tau - gap) * (1 if clockwise else -1)
+    return [
+        (
+            x + radius * math.cos(start + sweep * i / steps),
+            y + radius * math.sin(start + sweep * i / steps),
+        )
+        for i in range(steps + 1)
+    ]
+
+
+def render_view_png(view, lines, output, size=None, dpi=150, show_ids=False):
+    """把一个视图按 MDL 草图几何渲染成 PNG（可用于 4K 结构图样张）。
+
+    与 SVG 预览使用同一套几何（单控制点圆弧、双线管道、阀门、云、R/B 环标）；
+    matplotlib 缺失时报错并提示安装 requirements/plots.txt。字号、线宽随像素尺寸缩放，
+    指定 --size 时画布像素尺寸与给定值完全一致（画幅比例不同时居中留白，不拉伸）。
+    """
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib.patches import Polygon, Rectangle
+    except ImportError as exc:  # pragma: no cover - 依赖可选
+        raise RuntimeError(
+            "导出 PNG 预览需要可选依赖 matplotlib（requirements/plots.txt）"
+        ) from exc
+    from result_plotting import SIZE_MIN_SIDE, font_settings, parse_size
+
+    pixel_size = parse_size(size)
+    if isinstance(dpi, bool) or not isinstance(dpi, int) or not 72 <= dpi <= 1200:
+        raise ValueError("DPI 必须为 72 到 1200 的整数")
+    paths = {arrow.obj_id: arrow_path(view, arrow) for arrow in view.arrows if shown(view, arrow)}
+    points = [point for path in paths.values() for point in path]
+    owners = time_label_owners(view)
+    for obj in view.objects.values():
+        if visible(obj):
+            points.extend(((obj.x - obj.w, obj.y - obj.h), (obj.x + obj.w, obj.y + obj.h)))
+    for owner in owners:
+        rect = time_label_box(owner)
+        points.extend(((rect[0], rect[1]), (rect[2], rect[3])))
+    xmin, ymin, xmax, ymax = bounds(points)
+    pad = 24.0
+    data_width = max(120.0, xmax - xmin + 2 * pad)
+    data_height = max(80.0, ymax - ymin + 2 * pad)
+    if pixel_size is None:
+        # 默认每单位 2 像素，接近 2x 预览分辨率
+        pixel_size = (
+            max(SIZE_MIN_SIDE, round(data_width * 2)),
+            max(SIZE_MIN_SIDE, round(data_height * 2)),
+        )
+    px_w, px_h = pixel_size
+
+    # 先收集全部文字，逐字核对字形后再排版（避免缺字变成方块）
+    pipe_ends = pipe_endpoint_ids(view)
+    label_boxes = [box(obj, 2) for obj in view.objects.values() if visible(obj)]
+    pipe_segments = [
+        (path[i], path[i + 1])
+        for arrow in view.arrows
+        if arrow.is_physical_flow
+        for path in [paths.get(arrow.obj_id, [])]
+        for i in range(len(path) - 1)
+    ]
+    corpus = ["<Time>", "0123456789"]
+    object_rows = {}
+    for obj in view.objects.values():
+        if not visible(obj):
+            continue
+        if obj.kind == 10:
+            label = f"<{obj.name}>" if obj.is_shadow else obj.name
+        elif obj.kind == 12 and obj.bits & 4:
+            label = lines[obj.line_index + 1].strip() if obj.line_index + 1 < len(lines) else ""
+        elif obj.kind in (10, 11) or is_cloud_candidate(obj, pipe_ends):
+            label = ""
+        else:
+            label = f"[object {obj.obj_id}]"
+        if label:
+            font = obj.font
+            boxed = obj.kind == 10 and obj.shape & 31 == 3 and not obj.is_shadow
+            wrap_width = abs(obj.w) + (6 if obj.is_shadow else 0) - (8 * font / 12 if boxed else 0)
+            rows = wrap_label(
+                label, wrap_width if obj.kind == 10 and not obj.attached_to_valve else 0, font
+            )
+            object_rows[obj.obj_id] = rows
+            corpus.extend(rows)
+    polarity_marks = {}
+    for arrow in view.arrows:
+        path = paths.get(arrow.obj_id, [])
+        if not path or arrow.is_physical_flow:
+            continue
+        polarity = int(arrow.fields[6] or 0)
+        if 32 <= polarity <= 126:
+            spot = _polarity_spot(path, label_boxes, pipes=pipe_segments)
+            polarity_marks[arrow.obj_id] = (chr(polarity), spot)
+            corpus.append(chr(polarity))
+    fonts = font_settings("".join(corpus), None)
+
+    # 加 0.01px 避免浮点截断少一像素
+    with plt.rc_context(fonts):
+        fig = plt.figure(figsize=((px_w + 0.01) / dpi, (px_h + 0.01) / dpi), dpi=dpi)
+        fig.patch.set_facecolor("white")
+        ax = fig.add_axes((0, 0, 1, 1))
+        ax.set_xlim(xmin - pad, xmin - pad + data_width)
+        ax.set_ylim(ymin - pad + data_height, ymin - pad)
+        ax.set_aspect("equal", adjustable="box", anchor="C")
+        ax.axis("off")
+        scale_px = min(px_w / data_width, px_h / data_height)
+        px_to_pt = scale_px * 72.0 / dpi
+
+        def pt(px):
+            return max(0.2, px * px_to_pt)
+
+        def text(x, y, value, font_px, color="#161616", ha="center"):
+            ax.text(
+                x,
+                y,
+                value,
+                fontsize=pt(font_px),
+                color=color,
+                ha=ha,
+                va="center",
+                linespacing=1.15,
+                zorder=6,
+            )
+
+        # ---- 管道：双线，只在下游端画箭头 ----
+        for arrow in view.arrows:
+            path = paths.get(arrow.obj_id, [])
+            if not path or not arrow.is_physical_flow:
+                continue
+            xs, ys = zip(*path, strict=False)
+            ax.plot(xs, ys, color="#222222", linewidth=pt(5.0), solid_capstyle="butt", zorder=2)
+            ax.plot(xs, ys, color="white", linewidth=pt(2.4), solid_capstyle="butt", zorder=3)
+            if _pipe_is_downstream(view, arrow) and len(path) >= 2:
+                head = _arrowhead(path[-1], path[-2], 12.0, 8.0)
+                ax.add_patch(
+                    Polygon(head, closed=True, facecolor="#222222", edgecolor="none", zorder=4)
+                )
+        # ---- 信息箭头 ----
+        for arrow in view.arrows:
+            path = paths.get(arrow.obj_id, [])
+            if not path or arrow.is_physical_flow:
+                continue
+            color = _color(arrow.fields[11])
+            xs, ys = zip(*path, strict=False)
+            ax.plot(
+                xs,
+                ys,
+                color=color,
+                linewidth=pt(1.3),
+                solid_capstyle="round",
+                solid_joinstyle="round",
+                zorder=3,
+            )
+            if len(path) >= 2:
+                head = _arrowhead(path[-1], path[-2], 9.0, 5.5)
+                ax.add_patch(
+                    Polygon(head, closed=True, facecolor=color, edgecolor="none", zorder=4)
+                )
+            if arrow.obj_id in polarity_marks:
+                mark, (px, py) = polarity_marks[arrow.obj_id]
+                text(px, py, mark, 13.0)
+            if int(arrow.fields[9] or 0) & 3:
+                mid = path[len(path) // 2]
+                ax.text(
+                    mid[0],
+                    mid[1] - 5,
+                    "||",
+                    fontsize=pt(12.0),
+                    color="#161616",
+                    ha="center",
+                    va="center",
+                    zorder=5,
+                )
+        # ---- <Time> 预留区 ----
+        for owner in owners:
+            x0, y0, x1, y1 = time_label_box(owner)
+            ax.add_patch(
+                Rectangle(
+                    (x0, y0),
+                    x1 - x0,
+                    y1 - y0,
+                    fill=False,
+                    edgecolor="#b0b0b0",
+                    linewidth=pt(0.8),
+                    linestyle=(0, (3, 2)),
+                    zorder=1,
+                )
+            )
+            text((x0 + x1) / 2, (y0 + y1) / 2, "<Time>", 10.0, color="#8a8a8a")
+        # ---- 对象 ----
+        for obj in view.objects.values():
+            if not visible(obj):
+                continue
+            x, y, w, h = obj.x, obj.y, abs(obj.w), abs(obj.h)
+            if obj.kind == 10:
+                if obj.shape & 31 == 3 and not obj.is_shadow:
+                    ax.add_patch(
+                        Rectangle(
+                            (x - w, y - h),
+                            2 * w,
+                            2 * h,
+                            facecolor="white",
+                            edgecolor="#222222",
+                            linewidth=pt(1.4),
+                            zorder=2,
+                        )
+                    )
+            elif obj.kind == 11:
+                # 阀门：两个尖端相对的三角形
+                ax.add_patch(
+                    Polygon(
+                        [(x - w, y - h), (x - w, y + h), (x, y)],
+                        closed=True,
+                        facecolor="white",
+                        edgecolor="#222222",
+                        linewidth=pt(1.2),
+                        zorder=2,
+                    )
+                )
+                ax.add_patch(
+                    Polygon(
+                        [(x + w, y - h), (x + w, y + h), (x, y)],
+                        closed=True,
+                        facecolor="white",
+                        edgecolor="#222222",
+                        linewidth=pt(1.2),
+                        zorder=2,
+                    )
+                )
+            elif is_cloud_candidate(obj, pipe_ends):
+                cloud = _cloud_polygon(x, y, w, h)
+                if obj.name.strip() == NATIVE_CLOUD_CODE:
+                    ax.add_patch(
+                        Polygon(
+                            cloud,
+                            closed=True,
+                            facecolor="white",
+                            edgecolor="#222222",
+                            linewidth=pt(1.1),
+                            zorder=2,
+                        )
+                    )
+                else:
+                    # 非 48 代码：原生 Vensim 不显示云，预览用红色虚线提示需要修复
+                    ax.add_patch(
+                        Polygon(
+                            cloud,
+                            closed=True,
+                            fill=False,
+                            edgecolor="#c0392b",
+                            linewidth=pt(1.1),
+                            linestyle=(0, (3, 2)),
+                            zorder=2,
+                        )
+                    )
+            elif obj.kind == 12 and obj.bits & 4 and obj.shape & 31 in (4, 5):
+                radius = max(w, h, 10)
+                arc = _loop_arc_points(x, y, radius, obj.shape & 31 == 4)
+                xs, ys = zip(*arc, strict=False)
+                ax.plot(
+                    xs, ys, color="#222222", linewidth=pt(1.1), solid_capstyle="round", zorder=4
+                )
+                head = _arrowhead(arc[-1], arc[-2], 4.5 * radius / 12.0, 3.2 * radius / 12.0)
+                ax.add_patch(
+                    Polygon(head, closed=True, facecolor="#222222", edgecolor="none", zorder=5)
+                )
+            if obj.obj_id in object_rows:
+                text(x, y, "\n".join(object_rows[obj.obj_id]), obj.font)
+            if show_ids:
+                text(x + w + 4, y - h, str(obj.obj_id), 9.0, color="#777777", ha="left")
+        fig.savefig(output, dpi=dpi, facecolor="white")
+        plt.close(fig)
+    return {
+        "preview": str(output),
+        "width_px": pixel_size[0],
+        "height_px": pixel_size[1],
+        "dpi": dpi,
+    }
+
+
+def render_preview(
+    path: Path,
+    output: Path,
+    compare_with: Path | None = None,
+    show_ids=False,
+    size=None,
+    dpi=150,
+    view_name=None,
+):
     from vensim_autolayout import load_mdl
 
     separate_output(output, [path, *([compare_with] if compare_with else [])])
     models = [compare_with, path] if compare_with else [path]
     documents = [load_mdl(model) for model in models]
+    if output.suffix.lower() == ".png":
+        if compare_with or len(documents[0][1]) != 1 and not view_name:
+            raise ValueError("多视图或前后比较请输出 .html；多视图导出 PNG 请用 --view 指定视图名")
+        lines, views = documents[0]
+        if view_name:
+            matches = [v for v in views if v.name == view_name]
+            if not matches:
+                raise ValueError(
+                    f"模型中没有视图: {view_name}（可用: {', '.join(v.name for v in views)}）"
+                )
+            view = matches[0]
+        else:
+            view = views[0]
+        return render_view_png(view, lines, output, size=size, dpi=dpi, show_ids=show_ids)
     if output.suffix.lower() == ".svg":
         if compare_with or len(documents[0][1]) != 1:
             raise ValueError("多视图或前后比较请输出 .html；单视图可输出 .svg")
@@ -260,6 +583,6 @@ def render_preview(path: Path, output: Path, compare_with: Path | None = None, s
             + "</main><footer>Geometry preview only. Check fonts and shapes in Vensim.</footer></html>"
         )
     else:
-        raise ValueError("预览输出必须是 .html 或 .svg")
+        raise ValueError("预览输出必须是 .html、.svg 或 .png")
     atomic_write(output, result.encode("utf-8"))
     return {"preview": str(output)}

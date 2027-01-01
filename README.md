@@ -2,7 +2,7 @@
 
 [![Validate skill](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml/badge.svg)](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml)
 [![Release](https://img.shields.io/github/v/release/1837620622/vensim-system-dynamics-skill)](https://github.com/1837620622/vensim-system-dynamics-skill/releases/latest)
-![Version](https://img.shields.io/badge/version-2.7.4-2f6f9f)
+![Version](https://img.shields.io/badge/version-2.8.0-2f6f9f)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)
 ![License](https://img.shields.io/badge/license-source--available%20%7C%20commercial%20paid-8a8a8a)
 
@@ -79,9 +79,19 @@ Duggan 教材的 Student Flows 模型。原图有文字重叠、连线交叉和�
 | --- | --- |
 | ![情景对比](docs/assets/inventory_scenarios.png) | ![分位带](docs/assets/inventory_monte_carlo.png) |
 
-默认无标题、细边框、刻度朝内、无网格，曲线用颜色和线型同时区分，黑白打印也分得清；样本多时改画 5–95% 和 25–75% 分位带。样式参照 Rahmandad 与 Sterman（2012）的报告规范。
+默认无标题、细边框、刻度朝内、无网格，曲线用颜色和线型同时区分，黑白打印也分得清；样本多时改画 5–95% 和 25–75% 分位带。样式参照 Rahmandad 与 Sterman（2012）的报告规范；符号与布局依据见 [NOTATION.md](skills/vensim-skill/references/NOTATION.md)。
 
-结构图由 `preview` 命令从 MDL 渲染，字宽是估算值，与 Vensim 中的显示略有差别。
+输出尺寸与风格可选（`--size`、`--style`，均由仓库自带示例模型实际渲染）：
+
+| `--style default`（1080p） | `--style plain`（1080p） | `--style report`（1080p） |
+| --- | --- | --- |
+| ![default](docs/assets/style_default.png) | ![plain](docs/assets/style_plain.png) | ![report](docs/assets/style_report.png) |
+
+4K（`--size 4k`，3840×2160，`--style report`）：[docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png)；另有 `--plot-style phase`（相位图）与 `grid`（小多图）。
+
+结构图：`preview` 按 MDL 草图几何渲染 SVG/HTML/PNG，PNG 可出 1080p/2k/4K（下图 `ev_adoption_zh` 为 `preview --size 4k` 实际输出，3840×2160；字宽是估算值，与 Vensim 中的显示略有差别）。
+
+![新能源汽车推广 4K 结构图](docs/assets/ev_adoption_zh_4k.png)
 
 ## 安装
 
@@ -121,6 +131,8 @@ cd vensim-system-dynamics-skill/skills/vensim-skill
 ./skill.sh visual work/inventory.mdl --strict
 ./skill.sh check work/inventory.mdl --strict
 ./skill.sh simulate work/inventory.mdl --var 库存 --output results/base.csv
+./skill.sh diagnose work/inventory.mdl --dt-check --output results/diagnose.json
+./skill.sh graph work/inventory.mdl --var 库存 --output figures/stock_4k.png --size 4k --style report
 ./skill.sh experiment work/inventory.mdl --spec assets/templates/inventory_scenarios.json \
   --output-dir results/scenarios --plot figures/scenarios.png
 
@@ -141,14 +153,47 @@ cd vensim-system-dynamics-skill/skills/vensim-skill
 | 建模 | `build` `fix` | 由 JSON 写明存量、流向、方程、单位，生成 MDL 并完成排版和极性核对，每条信息箭头都标 `+/-`（含常量和存量初值箭头），推不出的逐条给出 `links` 条目；按 `feedback_loops` 画出核对过的 R/B 回路标记，没声明时给出可直接粘贴的回路建议；可按子系统分视图，跨视图自动生成影子变量；`fix` 按显式选项补单位、删除断裂的箭头、把没人用的输出指标标为 Supplementary，`fix --apply-polarity` 给已有模型的未标号箭头补写推得出的 `+/-`；有箭头缺极性时 `build`、`cld` 退出码为 1（草稿可加 `--allow-unsigned`） |
 | 因果回路图 | `cld` | 用建模 JSON 生成每个子系统一张因果回路图和一张总体图：变量为无框文字，连线标 `+/-`，核对通过的回路画 R/B 标记，排版与 `build` 相同 |
 | 检查 | `inspect` `audit` `check` `units` | 草图对象、断裂引用、未定义变量、初值循环、缺失单位；`check --strict` 还要求没有 Vensim 的 USE FLAG（没有被使用的变量），并且每条信息箭头都标了极性，缺一条就失败 |
-| 排版 | `layout` `visual` `preview` | 四种模式（见下文）；`visual --strict` 检查交叉、压字、重叠、过短箭头和 `<Time>` 预留区；`preview` 生成草图 HTML，字宽为估算值，只用于定位问题 |
+| 诊断 | `diagnose`（别名 `debug`） | 结构化诊断报告：解析/语法、未定义变量、循环依赖、时间设置、缺失单位与可判定的量纲不一致、未标极性箭头、断裂箭头、非原生云、基准运行失败与非有限值/数量级异常/负存量；`--dt-check` 做步长收敛；每条问题给修复建议与对应命令 |
+| 排版 | `layout` `visual` `preview` | 四种模式（见下文）；`visual --strict` 检查交叉、压字、重叠、过短箭头和 `<Time>` 预留区；`preview` 生成草图 SVG/HTML 或按草图几何渲染 PNG（`--size 1080p|2k|4k|宽x高`，多视图用 `--view`），字宽为估算值，只用于定位问题和结构示意 |
 | 反馈 | `feedback` | 按方程求偏导符号，核对箭头 `+/-` 和指定回路的 R/B；未标号箭头给出建议符号和来源（方程或数值偏导） |
-| 仿真 | `simulate` `crosscheck` `convergence` | 内置 Euler 引擎；与 PySD 逐点对照；dt、dt/2、dt/4 步长收敛检查 |
+| 仿真 | `simulate` `crosscheck` `convergence` | 内置 Euler 引擎；`simulate` 导出 CSV 宽表/长表（`--long`）或结构化 JSON（`--format json`，含全部运行参数）；与 PySD 逐点对照；dt、dt/2、dt/4 步长收敛检查 |
 | 实验 | `experiment` | 命名情景、单因素扰动、网格、蒙特卡洛 |
 | 校准与政策 | `calibrate` `optimize` | SciPy 差分进化，有界参数、约束和仿真次数上限 |
-| 出图 | `graph` `compare` `plot-data` `vensim-script` | Vensim DSS 风格 PNG 300 dpi，可同时导出 PDF、SVG，也可生成 Vensim 原生自定义图和运行脚本；清单记录数据哈希和全部参数 |
+| 出图 | `graph` `compare` `plot-data` `vensim-script` | Vensim DSS 风格 PNG 默认 300 dpi，`--size 1080p\|2k\|4k\|宽x高`、`--style default\|plain\|report`、`--plot-style lines\|band\|phase\|grid`，可同时导出 PDF、SVG；也可生成 Vensim 原生自定义图和运行脚本；清单记录数据哈希、字体、像素尺寸和全部参数 |
+| Vensim 真机（Windows） | `vensim-info` `capture` `manual` `vensim-selftest` | 检测本机 Vensim 安装、版本与版本类型并按官方功能矩阵门控；截取 Vensim 窗口为 PNG；按过程 JSON 逐步操作 Vensim、每步截图并生成 Markdown/HTML/JSON 操作手册；一条命令在真机自检（打开示例 → Check Model → Units Check → 仿真 → 截图 → 小手册） |
 
 每次仿真都写一份 `.run.json`，记录模型哈希、后端版本、积分方法和时间设置；出图时会核对它，模型改过就拒绝用旧数据出图。
+
+## 诊断
+
+`diagnose` 给出一份可直接读回的结构化 JSON 报告（`--output`），把静态、单位、极性、草图和数值问题分类列清，并给出建议命令：
+
+```bash
+./skill.sh diagnose work/inventory.mdl --output results/diagnose.json --dt-check
+```
+
+- 静态：MDL 能否读取与解析、表达式语法/未知函数、未定义变量（包括未执行分支里的名字）、循环依赖、缺失的时间控制变量与时间设置。
+- 单位：缺失单位；可判定的量纲矛盾（加减/IF 分支两端单位不同，INTEG 流率×时间 ≠ 存量单位），未知函数不猜。
+- 草图：未标极性箭头（列出对象 ID 与指向，指向 `fix --apply-polarity`）、断裂箭头、非原生云。
+- 数值：基准运行能否完成；非有限值、数量级异常（\|值\| > 1e12）、存量变负；`--set 常量=数值` 可诊断参数覆盖后的行为；`--dt-check` 用 dt、dt/2、dt/4 检查步长收敛。
+- 真机核对（Check Model / Units Check 结果窗口截图）：本命令不代替 Vensim，在装有 Vensim 的 Windows 上运行 `vensim-selftest` 或 `manual` 留存截图。
+
+## Vensim 真机操作手册与截图（Windows）
+
+需要本机安装 Vensim（任选 PLE/PLE+/Professional/DSS）。`vensim-info` 读取 Windows 卸载注册表键与可执行文件版本资源（或 macOS 的 app plist）判断版本与版本类型，并用 Ventana 官方功能对照表做门控（官方矩阵、快捷键与检测来源见 [VENSIM_EDITIONS.md](skills/vensim-skill/references/VENSIM_EDITIONS.md)）：
+
+```bash
+./skill.sh vensim-info                                        # 列出安装、版本、版本类型与能力/缺失功能
+./skill.sh vensim-selftest --output-dir results/selftest      # 真机自检：打开自带示例→Check→Units→仿真→截图→小手册
+./skill.sh capture --output figures/vensim_window.png         # 截取当前 Vensim 窗口
+./skill.sh manual assets/procedures/quickstart_inventory_zh.json --output-dir results/manual
+./skill.sh manual assets/procedures/quickstart_inventory_zh.json --check --edition ple   # 任意平台可做的静态校验与门控
+```
+
+- 过程文件（[assets/procedures/README.md](skills/vensim-skill/assets/procedures/README.md)）逐步写明动作（启动、打开模型、快捷键、输入、点击按钮、等待窗口、Check Model、Units Check、Simulation Setup、运行仿真、切视图、命令脚本、退出）、操作说明和预期结果；每一步后按编号保存无损 PNG 截图。
+- `manual` 生成 `manual.md`、`manual.html`、`manual.json` 和 `images/NN_*.png`，并附模型参数表（时间设置、存量初值、数值常量、单位）、模型 SHA-256 与运行环境。失败即停并指出卡在哪一步。
+- 版本门控：DSS 专属动作（命令脚本）在 PLE/PLE+/Professional 上直接报错并列出官方依据；`.cin` 变更文件与独立 `.vgd` 图集的版本限制同样按官方文档提示。
+- 边界：`capture`/`manual`/`vensim-selftest` 的真实窗口驱动只在 Windows 上可用，本仓库的 CI 与测试环境没有 Vensim，只验证了过程解析、版本门控、手册组装与错误路径（假驱动）；首次在真机上使用请先跑 `vensim-selftest`。GitHub Actions 的 Windows 主机可跑可选冒烟测试，见 [docs/SMOKE_WINDOWS.md](docs/SMOKE_WINDOWS.md)。
 
 ## 排版规则
 
@@ -186,6 +231,7 @@ skills/vensim-skill/
 ├── references/           按需阅读的规则说明
 ├── assets/templates/     建模、实验、排版、出图 JSON 模板
 ├── assets/examples/      三个中文示例 MDL
+├── assets/procedures/    真机操作过程 JSON（自检、快速上手）
 ├── assets/reference_models/  7 个教材模型及其许可证
 └── requirements/         可选依赖与版本下限
 tests/                    回归测试
@@ -200,6 +246,8 @@ docs/                     开发说明与 README 图片
 - 字宽和折行是估算值，最终图面以 Vensim 为准。
 - 没有 Vensim 的环境只能交付 MDL 和检查报告，要写明“未在 Vensim 中核对”；Vensim 原生结果图和 Check Model / Units Check 需要在装有 Vensim 的机器上做。
 - `vensim-script` 生成的命令脚本（`.cmd`）只在 Vensim DSS 中执行，`.cin` 变更文件也不支持 PLE / PLE Plus（官方文档）；不支持的版本请用 `graph` / `plot-data` 出图。
+- `capture`/`manual`/`vensim-selftest` 的真实 Vensim 窗口驱动是 Windows 实现，本仓库测试环境没有 Vensim，真机行为（窗口响应、截图内容）需要在本机用 `vensim-selftest` 核对；无交互桌面的 CI 主机上截图可能是全黑/全同色，`vensim-selftest` 会如实报告。
+- 过程文件里的快捷键按 Vensim 官方 Keyboard Shortcuts 页面编写（Ctrl+O/R/T/U/E、PageUp/PageDown、Alt+F4），不同版本或自定义快捷键设置可能需要调整。
 
 ## 开发
 

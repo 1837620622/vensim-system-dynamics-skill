@@ -1,5 +1,31 @@
 # 更新记录
 
+## 2.8.0
+
+出图与导出
+- 结果图新增 `--size 1080p|2k|4k|宽x高`（1080p=1920×1080，2k=2560×1440，4k=3840×2160，自定义 `WxH`，320–8000 像素）；指定像素后画布=像素÷dpi，字号、线宽、标记与刻度随画布宽度相对默认 6.3 in 等比缩放（4K@300dpi 约 2.03 倍）；不写 `--size` 时输出尺寸与 2.7.x 相同。
+- 结果图新增 `--style default|plain|report` 风格预设：default 为原 Vensim DSS 风格；plain 黑白印刷（全黑 + 线型 + 编号）；report 为 Okabe–Ito 色盲安全配色、线宽 1.6、关闭数字编号；`--plot-config` 仍可叠加覆盖。
+- `--plot-style` 新增 `phase`（相位图，需 `--x-var` 指定横轴变量）与 `grid`（小多图，每个变量一个子图、最多 6 个变量）；`graph`/`compare`/`plot-data`/`simulate --plot`/`experiment --plot` 均支持新选项；`.plot.json` 清单记录 `theme`、像素尺寸与缩放系数。
+- `preview` 新增 PNG 输出：`--output 图.png [--size 1080p|2k|4k|宽x高] [--dpi 150] [--view 视图名]`，用 matplotlib 按 MDL 草图几何渲染（方框存量、双线管道与阀门、云、弧线箭头与极性、R/B 环标、`<Time>` 预留区），多视图模型用 `--view` 选视图；需要可选依赖 matplotlib。
+- `simulate` 新增 `--format json`（结构化结果：metadata + time + variables）与 `--long`（`Scenario,Time,Variable,Value` 长表，`plot-data` 可直接读回）；`.run.json` 补齐 `model_constants`（全部数值常量与生效值）、`stock_initials`（存量初值表达式）、`skill_version`、`export_format`/`export_layout`。
+
+诊断与质量
+- 新命令 `diagnose`（别名 `debug`）：结构化 JSON 诊断报告，覆盖 MDL 解析与表达式语法/未知函数、未定义变量（含未执行分支）、循环依赖、时间设置、缺失单位与可判定的量纲不一致（加减/IF 分支、INTEG 流率×时间 ≠ 存量单位）、未标极性箭头（对象 ID 与方向）、断裂箭头、非原生云、基准运行失败、非有限值、数量级异常（|值| > 1e12）、存量变负；`--set` 参数覆盖、`--dt-check` 步长收敛、`--strict`；每条问题带修复建议与对应命令。
+
+Vensim 真机与操作手册（Windows）
+- 新命令 `vensim-info`：检测本机 Vensim 安装（Windows 卸载注册表键 DisplayName/DisplayVersion/InstallLocation + `version.dll` 读可执行文件版本资源 + Program Files 备份；macOS 读 app plist）、版本与版本类型（PLE/PLE+/Professional/DSS/Reader），并按 Ventana 官方功能对照表输出能力与缺失功能。
+- 新命令 `capture`：截取指定标题的 Vensim 窗口为无损 PNG（DPI 感知的 PrintWindow/GDI 截图，Pillow 转 PNG；Windows 专用）。
+- 新命令 `manual`：按过程文件（JSON，`assets/procedures/`）逐步驱动 Vensim（启动、Ctrl+O 打开模型、快捷键、输入、点击按钮、等待窗口、Ctrl+T Check Model、Ctrl+U Units Check、Ctrl+E Simulation Setup、Ctrl+R 仿真、PageUp/PageDown 切换、命令脚本、保存、退出），每步后截图并验证 PNG 尺寸，生成 `manual.md`、`manual.html`、`manual.json`（含模型参数表：时间设置、存量初值、数值常量、单位，以及环境与模型 SHA-256）；版本门控不通过时拒绝并给出官方依据；`--check` 可在任意平台做静态校验与门控。
+- 新命令 `vensim-selftest`：真机自检（打开自带示例→Check Model→Units Check→仿真→截图→小手册），逐步给出 PASS/WARN/FAIL 与截图可用性。
+- 新增 `assets/procedures/`（`selftest.json`、`quickstart_inventory_zh.json`、`README.md`）。
+- 真实窗口驱动（`vensim_driver.WindowsDriver`）用标准库 ctypes 实现并保留可替换的 `BaseDriver` 接口；本仓库环境无 Vensim，无界面路径用假驱动做契约测试，真机行为请运行 `vensim-selftest` 核对。
+- 新增 `tools/ci_smoke_windows.py` 与文档 `docs/SMOKE_WINDOWS.md`：在 GitHub Actions Windows 主机上用官方 Vensim PLE 安装包做可选冒烟测试（secrets 提供 `VENSIM_PLE_SETUP_URL`，缺失时标记 skipped 并退出 0；校验大小 135,615,984 字节与 SHA-256；静默安装；跑 `vensim-info`/`vensim-selftest`；检测截图是否全黑/全同色并如实写入报告）。workflow 文件因仓库 App 无 workflows 权限，随任务交付在网页上传目录。
+
+规范文档与测试
+- 新增 `references/NOTATION.md`（SFD/CLD 符号、布局、视图、结果图惯例与官方/文献出处）与 `references/VENSIM_EDITIONS.md`（官方功能矩阵、快捷键、`vensim-info` 检测来源与门控表，查阅日期 2027-01-01）。
+- 新增 `tests/test_release_280.py`、`tests/test_smoke_windows.py`；README 中英、SKILL.md、RESULT_PLOTS/SIMULATION/SPECIFICATIONS/APPEARANCE/REFERENCES 同步；README 样张用仓库示例真实渲染（1080p 三种风格、4K 结果图、4K 结构图 PNG）。
+- 版本号升到 2.8.0。
+
 ## 2.7.4
 
 修复与官方文档核对出的问题

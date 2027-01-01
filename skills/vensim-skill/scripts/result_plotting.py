@@ -17,17 +17,99 @@ from mdl_document import atomic_write, preflight_outputs
 FORMATS = {"png", "pdf", "svg"}
 CONFIG_TEMPLATE = Path(__file__).resolve().parents[1] / "assets/templates/plot_config.json"
 
+# 像素尺寸预设（宽, 高）。1080p = 1920×1080，2k = 2560×1440，4k = 3840×2160（UHD）。
+SIZE_PRESETS = {
+    "1080p": (1920, 1080),
+    "fhd": (1920, 1080),
+    "2k": (2560, 1440),
+    "1440p": (2560, 1440),
+    "qhd": (2560, 1440),
+    "4k": (3840, 2160),
+    "uhd": (3840, 2160),
+}
+SIZE_MIN_SIDE = 320
+SIZE_MAX_SIDE = 8000
+MAX_PIXELS = 100_000_000
+BASE_WIDTH_INCHES = 6.3
+
+# 视觉风格预设：default = Vensim DSS 风格（2.7.x 及以前的输出）；plain = 黑白印刷；
+# report = 期刊报告（Okabe-Ito 色盲安全配色，停用曲线编号）。
+STYLE_PRESETS = {
+    "default": {},
+    "plain": {
+        "colors": ["#000000"],
+        "line_styles": ["-", "--", "-.", ":"],
+        "number_lines": True,
+    },
+    "report": {
+        "colors": [
+            "#0072B2",
+            "#D55E00",
+            "#009E73",
+            "#CC79A7",
+            "#E69F00",
+            "#56B4E9",
+            "#000000",
+            "#999999",
+        ],
+        "line_width": 1.6,
+        "number_lines": False,
+        "marker_size": 6,
+        "legend_font_size": 9.5,
+    },
+}
+PLOT_STYLES = ("auto", "lines", "band", "phase", "grid")
+
 # ---------------------------------------------------------------------------
 # 命令行选项与样式配置
 # ---------------------------------------------------------------------------
 
 
+def parse_size(spec):
+    """解析 --size：预设 1080p/2k/4k 或 宽x高（如 1600x1000），返回 (宽, 高) 像素。"""
+    if spec is None:
+        return None
+    if isinstance(spec, (tuple, list)) and len(spec) == 2:
+        width, height = spec
+    else:
+        text = str(spec).strip().lower()
+        if text in SIZE_PRESETS:
+            return SIZE_PRESETS[text]
+        match = re.fullmatch(r"(\d{3,5})\s*[x×*]\s*(\d{3,5})", text)
+        if not match:
+            raise ValueError("--size 只接受 1080p、2k、4k 或 宽x高（如 1600x1000）")
+        width, height = int(match[1]), int(match[2])
+    if (
+        isinstance(width, bool)
+        or isinstance(height, bool)
+        or not all(isinstance(v, int) for v in (width, height))
+    ):
+        raise ValueError("--size 的宽和高必须是整数")
+    if not (SIZE_MIN_SIDE <= width <= SIZE_MAX_SIDE and SIZE_MIN_SIDE <= height <= SIZE_MAX_SIDE):
+        raise ValueError(f"--size 宽高必须在 {SIZE_MIN_SIDE} 到 {SIZE_MAX_SIDE} 像素之间")
+    if width * height > MAX_PIXELS:
+        raise ValueError("图片像素过大，请减小 --size 或 DPI")
+    return width, height
+
+
 def plot_options(parser, style=False):
     parser.add_argument("--dpi", type=int, default=300, help="PNG 分辨率，72–1200，默认 300")
+    parser.add_argument(
+        "--size",
+        help="输出像素尺寸：1080p（1920×1080）、2k（2560×1440）、4k（3840×2160）或 宽x高",
+    )
+    parser.add_argument(
+        "--style",
+        dest="theme",
+        choices=list(STYLE_PRESETS),
+        default="default",
+        help="绘图风格预设：default（Vensim DSS 风格，默认）、plain（黑白印刷）、report（期刊报告）",
+    )
     parser.add_argument("--formats", help="额外导出格式，逗号分隔，如 png,pdf,svg")
     parser.add_argument("--plot-config", type=Path, help="样式 JSON，字段见 plot_config.json")
     if style:
-        parser.add_argument("--plot-style", choices=["auto", "lines", "band"], default="auto")
+        parser.add_argument("--plot-style", choices=list(PLOT_STYLES), default="auto")
+        parser.add_argument("--x-var", help="相位图的横轴变量（配合 --plot-style phase 使用）")
 
 
 def _number(value, low, high, integer=False):
@@ -36,9 +118,12 @@ def _number(value, low, high, integer=False):
     return math.isfinite(value) and low <= value <= high
 
 
-def load_plot_config(path=None):
-    """读取默认样式并按用户 JSON 覆盖；未知字段和越界数值直接报错。"""
+def load_plot_config(path=None, theme="default"):
+    """读取默认样式，叠加风格预设，再按用户 JSON 覆盖；未知字段和越界数值直接报错。"""
+    if theme not in STYLE_PRESETS:
+        raise ValueError("style 只能是 default、plain 或 report")
     config = json.loads(CONFIG_TEMPLATE.read_text(encoding="utf-8"))
+    config.update(STYLE_PRESETS[theme])
     if path:
         overrides = json.loads(Path(path).read_text(encoding="utf-8-sig"))
         if not isinstance(overrides, dict) or set(overrides) - set(config):
@@ -91,7 +176,7 @@ def load_plot_config(path=None):
     return config
 
 
-def output_paths(output, variables, formats=None):
+def output_paths(output, variables, formats=None, combined=False):
     output = Path(output)
     extension = output.suffix.lower().lstrip(".")
     extensions = list(dict.fromkeys([extension, *(formats.split(",") if formats else [])]))
@@ -100,9 +185,18 @@ def output_paths(output, variables, formats=None):
     if not variables or len(set(variables)) != len(variables):
         raise ValueError("绘图变量必须非空且不重复")
     paths = []
+    if combined or len(variables) == 1:
+        # 小多图把全部变量画进一张图，文件名不带序号
+        return [
+            (
+                variables[0] if len(variables) == 1 else "__grid__",
+                output.with_name(f"{output.stem}.{extension}"),
+            )
+            for extension in extensions
+        ], output.with_suffix(".plot.json")
     for index, variable in enumerate(variables):
         # 多变量独立出图；变量名不参与文件路径，兼容 Windows 保留字符。
-        stem = output.stem if len(variables) == 1 else f"{output.stem}_{index + 1:02d}"
+        stem = f"{output.stem}_{index + 1:02d}"
         paths.extend(
             (variable, output.with_name(f"{stem}.{extension}")) for extension in extensions
         )
@@ -250,18 +344,26 @@ def _integer_ticks(axis, times):
 def style_axis(axis, xlabel, ylabel="", title="", config=None, times=None):
     """四边黑色细框、刻度朝内、默认无网格，接近 Vensim DSS 和期刊插图。"""
     config = config or load_plot_config()
+    scale = config.get("_scale", 1.0)
     axis.set_xlabel(config.get("x_label") or xlabel)
     if ylabel:
         axis.set_ylabel(ylabel)
     if config["show_grid"]:
-        axis.grid(True, color=config["grid_color"], linewidth=0.5)
+        axis.grid(True, color=config["grid_color"], linewidth=0.5 * scale)
     else:
         axis.grid(False)
     axis.set_axisbelow(True)
     for spine in axis.spines.values():
         spine.set_color(config["border_color"])
-        spine.set_linewidth(0.8)
-    axis.tick_params(direction="in", length=3.5, width=0.8, top=True, right=True, pad=4)
+        spine.set_linewidth(0.8 * scale)
+    axis.tick_params(
+        direction="in",
+        length=3.5 * scale,
+        width=0.8 * scale,
+        top=True,
+        right=True,
+        pad=4 * scale,
+    )
     axis.margins(x=0, y=0.06)
     axis.ticklabel_format(axis="y", useOffset=False, style="plain")
     if config.get("integer_time_ticks", True) and times is not None:
@@ -291,7 +393,10 @@ def lines_figure(results, variable, xlabel, title="", config=None):
     if count > config["max_lines"]:
         raise ValueError("曲线数超过 max_lines，请分组出图或改用 --plot-style band")
     colors, styles = config["colors"], config["line_styles"]
-    extra = 0.25 * math.ceil(count / 2) if count > 6 else 0.0
+    scale = config.get("_scale", 1.0)
+    extra = 0.0
+    if count > 6 and not config.get("_fixed_canvas"):
+        extra = 0.25 * math.ceil(count / 2) * scale
     figure, axis = plt.subplots(figsize=(config["width_inches"], config["height_inches"] + extra))
     for i, (label, result) in enumerate(results):
         values = result.series[variable]
@@ -344,9 +449,128 @@ def band_figure(results, variable, xlabel, title="", config=None):
     return figure
 
 
+def _number_positions(length, count, index, repeats):
+    import numpy as np
+
+    last = length - 1
+    gap = 0.92 * last / repeats
+    spots = 0.03 * last + gap * (np.arange(repeats) + index / count)
+    return sorted({int(round(s)) for s in spots})
+
+
+def phase_figure(results, variable, x_variable, xlabel, title="", config=None):
+    """相位图（x–y 图）：横轴是另一个变量，每条曲线是一个情景的相轨迹。"""
+    import matplotlib.pyplot as plt
+
+    config = config or load_plot_config()
+    count = len(results)
+    if count > config["max_lines"]:
+        raise ValueError("曲线数超过 max_lines，请分组出图或改用 --plot-style band")
+    colors, styles = config["colors"], config["line_styles"]
+    figure, axis = plt.subplots(figsize=(config["width_inches"], config["height_inches"]))
+    for i, (label, result) in enumerate(results):
+        xs, ys = result.series[x_variable], result.series[variable]
+        (line,) = axis.plot(
+            xs,
+            ys,
+            color=colors[i % len(colors)],
+            linestyle=styles[i % len(styles)],
+            linewidth=config["line_width"],
+            label=label,
+        )
+        if config["number_lines"] and len(ys) > 1:
+            line.set_marker(f"${i + 1}$")
+            line.set_markersize(config["marker_size"])
+            line.set_markeredgewidth(0.3)
+            line.set_markevery(_number_positions(len(ys), count, i, config["marker_repeats"]))
+    style_axis(axis, xlabel, _ylabel(results, variable), title, config, None)
+    _legend(axis, count, config)
+    figure.tight_layout()
+    return figure
+
+
+def grid_figure(results, variables, xlabel, title="", config=None):
+    """小多图：每个变量一个小图，共用横轴，最多 2 列。“"""
+    import matplotlib.pyplot as plt
+
+    config = config or load_plot_config()
+    count = len(results)
+    if count > config["max_lines"]:
+        raise ValueError("曲线数超过 max_lines，请分组出图或改用 --plot-style band")
+    if not 1 <= len(variables) <= 6:
+        raise ValueError("小多图（--plot-style grid）支持 1 到 6 个变量，更多的请分组出图")
+    ncols = 1 if len(variables) == 1 else 2
+    nrows = math.ceil(len(variables) / ncols)
+    base_width, base_height = config["width_inches"], config["height_inches"]
+    if config.get("_fixed_canvas"):
+        figure_width, figure_height = base_width, base_height
+    else:
+        figure_width = base_width
+        figure_height = base_height * (nrows if nrows == 1 else 0.95 * nrows)
+    figure, axes = plt.subplots(nrows, ncols, figsize=(figure_width, figure_height), squeeze=False)
+    colors, styles = config["colors"], config["line_styles"]
+    for index, variable in enumerate(variables):
+        axis = axes[index // ncols][index % ncols]
+        for i, (label, result) in enumerate(results):
+            (line,) = axis.plot(
+                result.times,
+                result.series[variable],
+                color=colors[i % len(colors)],
+                linestyle=styles[i % len(styles)],
+                linewidth=config["line_width"],
+                label=label,
+            )
+            if config["number_lines"] and len(result.times) > 1:
+                line.set_marker(f"${i + 1}$")
+                line.set_markersize(config["marker_size"])
+                line.set_markeredgewidth(0.3)
+                line.set_markevery(
+                    _number_positions(len(result.times), count, i, config["marker_repeats"])
+                )
+        style_axis(axis, xlabel, _ylabel(results, variable), "", config, results[0][1].times)
+    for index in range(len(variables), nrows * ncols):
+        axes[index // ncols][index % ncols].set_visible(False)
+    if count >= 2:
+        handles, labels = axes[0][0].get_legend_handles_labels()
+        figure.legend(
+            handles,
+            labels,
+            loc="lower center",
+            ncol=min(count, 4),
+            frameon=False,
+            fontsize=config["legend_font_size"],
+            handlelength=2.8,
+        )
+        figure.tight_layout(rect=(0, 0.06, 1, 0.97 if title else 1))
+    else:
+        figure.tight_layout(rect=(0, 0, 1, 0.97 if title else 1))
+    if title:
+        figure.suptitle(title, fontsize=config["font_size"] + 1)
+    return figure
+
+
 # ---------------------------------------------------------------------------
 # 导出
 # ---------------------------------------------------------------------------
+
+
+def _render_config(config, dpi, pixel_size):
+    """把像素尺寸与分辨率换算成画布，并按画布宽度缩放排字、线宽和标记。
+
+    默认 6.3 in 的画布缩放系数为 1，与 2.7.x 的输出一致；4K（3840×2160）@300dpi
+    画布宽 12.8 in，系数约 2.03，字高、线宽和编号在像素上相应放大。
+    """
+    resolved = dict(config)
+    if pixel_size:
+        resolved["width_inches"] = pixel_size[0] / dpi
+        resolved["height_inches"] = pixel_size[1] / dpi
+    scale = min(4.0, max(0.6, resolved["width_inches"] / BASE_WIDTH_INCHES))
+    render = dict(resolved)
+    render["_scale"] = scale
+    render["_fixed_canvas"] = bool(pixel_size)
+    for key in ("font_size", "legend_font_size", "line_width", "marker_size"):
+        render[key] = resolved[key] * scale
+    return render, scale
 
 
 def export_figures(
@@ -360,24 +584,17 @@ def export_figures(
     inputs=(),
     overwrite=False,
     plot_config=None,
+    theme="default",
+    size=None,
+    x_variable=None,
 ):
     if isinstance(dpi, bool) or not isinstance(dpi, int) or not 72 <= dpi <= 1200:
         raise ValueError("DPI 必须为 72 到 1200 的整数")
-    if style not in {"auto", "lines", "band"}:
-        raise ValueError("plot-style 只能是 auto、lines 或 band")
+    if style not in PLOT_STYLES:
+        raise ValueError("plot-style 只能是 auto、lines、band、phase 或 grid")
+    pixel_size = parse_size(size)
     validate_results(results, variables)
-    config = load_plot_config(plot_config)
-    paths, manifest_path = output_paths(output, variables, formats)
-    preflight_outputs(
-        [path for _, path in paths] + [manifest_path],
-        [*inputs, *([plot_config] if plot_config else [])],
-        overwrite=overwrite,
-    )
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
+    config = load_plot_config(plot_config, theme)
     if style == "auto":
         style = "lines"
         if len(results) > config["max_lines"]:
@@ -388,60 +605,110 @@ def export_figures(
             ):
                 raise ValueError("命名情景过多，请分组出图；分位带只用于蒙特卡洛抽样结果")
             style = "band"
-    if config["width_inches"] * (config["height_inches"] + 0.5) * dpi**2 > 100_000_000:
+    if style == "phase":
+        if not x_variable:
+            raise ValueError("相位图（--plot-style phase）需要 --x-var 指定横轴变量")
+        if x_variable in variables:
+            raise ValueError("--x-var 不能同时出现在 --var 里")
+        validate_results(results, [x_variable])
+    combined = style == "grid"
+    paths, manifest_path = output_paths(output, variables, formats, combined=combined)
+    preflight_outputs(
+        [path for _, path in paths] + [manifest_path],
+        [*inputs, *([plot_config] if plot_config else [])],
+        overwrite=overwrite,
+    )
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    render, scale = _render_config(config, dpi, pixel_size)
+    width_px = round(render["width_inches"] * dpi)
+    height_px = round(render["height_inches"] * dpi)
+    if width_px * height_px > MAX_PIXELS:
         raise ValueError("图片像素过大，请减小尺寸或 DPI")
     units = {getattr(result, "metadata", {}).get("time_unit", "") for _, result in results}
     if len(units) != 1:
         raise ValueError("各情景的时间单位不同，不能画在同一张图上")
     unit = next(iter(units))
     xlabel = f"Time ({unit})" if unit else "Time"
+    phase_xlabel = _ylabel(results, x_variable) if style == "phase" else ""
     report = {
         "style": style,
+        "theme": theme,
         "dpi": dpi,
+        "size": {
+            "requested": str(size) if size is not None else None,
+            "width_px": width_px,
+            "height_px": height_px,
+            "scale": round(scale, 4),
+        },
         "title": title,
         "time_unit": unit,
         "figures": [],
         "plot_config": config,
         "runs": [{"name": label, **getattr(result, "metadata", {})} for label, result in results],
     }
+    if style == "phase":
+        report["x_variable"] = x_variable
+    units_text = "".join(
+        str(getattr(result, "metadata", {}).get("variable_units", {}).get(name, ""))
+        for _, result in results
+        for name in ([*variables, x_variable] if style == "phase" else variables)
+    )
     fonts = font_settings(
         "".join(variables)
         + "".join(label for label, _ in results)
         + title
         + xlabel
+        + phase_xlabel
+        + units_text
         + "0123456789−–%",
-        config,
+        render,
     )
     report["resolved_font_families"] = fonts["font.family"]
     # 全部渲染成功后再写文件，中途出错不会留下半套图片
     rendered = []
-    draw = lines_figure if style == "lines" else band_figure
     with plt.rc_context(fonts):
-        for variable in variables:
-            figure = draw(results, variable, xlabel, title, config)
+        if style == "grid":
+            figure = grid_figure(results, variables, xlabel, title, render)
             try:
-                for _, path in (item for item in paths if item[0] == variable):
-                    stream = io.BytesIO()
-                    extension = path.suffix[1:].lower()
-                    # 去掉 PDF/SVG 内的时间戳，同一数据重复导出得到相同文件
-                    metadata = {
-                        "pdf": {"CreationDate": None, "ModDate": None},
-                        "svg": {"Date": None},
-                    }
-                    figure.savefig(
-                        stream, format=extension, dpi=dpi, metadata=metadata.get(extension)
-                    )
-                    content = stream.getvalue()
+                for _, path in paths:
+                    content = _save_figure_stream(figure, path, dpi)
                     rendered.append((path, content))
                     report["figures"].append(
                         {
-                            "variable": variable,
+                            "variables": list(variables),
                             "file": path.name,
                             "sha256": hashlib.sha256(content).hexdigest(),
                         }
                     )
             finally:
                 plt.close(figure)
+        else:
+            for variable in variables:
+                if style == "lines":
+                    figure = lines_figure(results, variable, xlabel, title, render)
+                elif style == "band":
+                    figure = band_figure(results, variable, xlabel, title, render)
+                else:
+                    figure = phase_figure(
+                        results, variable, x_variable, phase_xlabel, title, render
+                    )
+                try:
+                    for _, path in (item for item in paths if item[0] == variable):
+                        content = _save_figure_stream(figure, path, dpi)
+                        rendered.append((path, content))
+                        report["figures"].append(
+                            {
+                                "variable": variable,
+                                "file": path.name,
+                                "sha256": hashlib.sha256(content).hexdigest(),
+                            }
+                        )
+                finally:
+                    plt.close(figure)
     for path, content in rendered:
         atomic_write(path, content, overwrite=overwrite)
     atomic_write(
@@ -450,6 +717,18 @@ def export_figures(
         overwrite=overwrite,
     )
     return {"figures": [str(path) for path, _ in rendered], "manifest": str(manifest_path)}
+
+
+def _save_figure_stream(figure, path, dpi):
+    """把图写成目标格式的字节；PDF/SVG 去掉生成时间，同一数据重复导出得到相同文件。"""
+    stream = io.BytesIO()
+    extension = path.suffix[1:].lower()
+    metadata = {
+        "pdf": {"CreationDate": None, "ModDate": None},
+        "svg": {"Date": None},
+    }
+    figure.savefig(stream, format=extension, dpi=dpi, metadata=metadata.get(extension))
+    return stream.getvalue()
 
 
 def csv_provenance(path, fingerprint):
@@ -593,7 +872,19 @@ def main(argv=None):
     )
     plot_options(parser, style=True)
     args = parser.parse_args(argv)
-    results, variables = read_result_csv(args.csv, args.var, args.time_unit, args.encoding)
+    x_var = args.x_var
+    if args.plot_style == "phase" and not x_var:
+        raise ValueError("相位图（--plot-style phase）需要 --x-var 指定横轴变量")
+    if x_var and args.plot_style != "phase":
+        raise ValueError("--x-var 只能和 --plot-style phase 一起使用")
+    columns = list(args.var) if args.var else None
+    if x_var and columns is not None and x_var not in columns:
+        columns.append(x_var)
+    results, variables = read_result_csv(args.csv, columns, args.time_unit, args.encoding)
+    if x_var:
+        variables = [name for name in variables if name != x_var]
+        if not variables:
+            raise ValueError("除 --x-var 外还需要至少一个 --var 作为纵轴变量")
     report = export_figures(
         results,
         variables,
@@ -603,6 +894,9 @@ def main(argv=None):
         args.plot_style,
         inputs=[args.csv],
         plot_config=args.plot_config,
+        theme=args.theme,
+        size=args.size,
+        x_variable=x_var,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0

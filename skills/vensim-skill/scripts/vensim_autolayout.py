@@ -1174,11 +1174,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_visual.add_argument("--output", type=Path)
     p_visual.add_argument("--strict", action="store_true")
     p_visual.add_argument("--max-crossings", type=int, default=0)
-    p_preview = sub.add_parser("preview", help="导出草图 SVG 或前后比较 HTML")
+    p_preview = sub.add_parser("preview", help="导出草图 SVG、PNG 或前后比较 HTML")
     p_preview.add_argument("model", type=Path)
     p_preview.add_argument("--output", type=Path, required=True)
     p_preview.add_argument("--compare-with", type=Path)
     p_preview.add_argument("--show-ids", action="store_true")
+    p_preview.add_argument(
+        "--size",
+        help="PNG 像素尺寸：1080p（1920×1080）、2k、4k（3840×2160）或 宽x高；SVG/HTML 不用",
+    )
+    p_preview.add_argument("--dpi", type=int, default=150, help="PNG 分辨率，72–1200，默认 150")
+    p_preview.add_argument(
+        "--view", help="多视图模型导出 PNG 时选择视图名（先运行 inspect 查看视图名）"
+    )
     return parser
 
 
@@ -1190,7 +1198,20 @@ def main() -> int:
     if args.command == "preview":
         from sketch_preview import render_preview
 
-        print(json.dumps(render_preview(args.model, args.output, args.compare_with, args.show_ids)))
+        print(
+            json.dumps(
+                render_preview(
+                    args.model,
+                    args.output,
+                    args.compare_with,
+                    args.show_ids,
+                    size=args.size,
+                    dpi=args.dpi,
+                    view_name=args.view,
+                ),
+                ensure_ascii=False,
+            )
+        )
         return 0
     if args.command == "visual":
         return command_visual(args.model, args.output, args.strict, args.max_crossings)

@@ -1560,24 +1560,74 @@ def command_simulate(
     dpi=300,
     formats=None,
     plot_config=None,
+    theme="default",
+    size=None,
+    plot_style="auto",
+    x_variable=None,
+    export_format="csv",
+    long=False,
     **options,
 ) -> int:
     from simulation_runner import run_model
 
+    if export_format not in {"csv", "json"}:
+        raise ValueError("--format 只能是 csv 或 json")
+    if export_format == "json" and long:
+        raise ValueError("--long 只用于 CSV 导出，JSON 本身就是结构化长格式")
     _ensure_output_separate(output, [path, *([plot_config] if plot_config else [])])
-    metadata = output.with_suffix(output.suffix + ".run.json")
+    metadata_path = output.with_suffix(output.suffix + ".run.json")
     protected = [path, *([plot_config] if plot_config else [])]
-    preflight_outputs([output, metadata], protected)
+    preflight_outputs([output, metadata_path], protected)
     if plot:
-        _ensure_output_separate(plot, [path, output, metadata])
-    result = run_model(path, variables, strict=strict, **options)
-    variables = list(result.series)
+        _ensure_output_separate(plot, [path, output, metadata_path])
+    run_variables = list(variables) if variables is not None else None
+    if (
+        x_variable
+        and plot_style == "phase"
+        and run_variables is not None
+        and x_variable not in run_variables
+        and x_variable in parse_equations(load_mdl_text(path), expand=False)
+    ):
+        run_variables.append(x_variable)
+    result = run_model(path, run_variables, strict=strict, **options)
+    if x_variable and plot_style == "phase" and (not variables or x_variable not in variables):
+        variables = [name for name in result.series if name != x_variable]
+    else:
+        variables = list(result.series)
     from experiments import csv_bytes
 
-    rows = [
-        [t, *[result.series[name][index] for name in variables]]
-        for index, t in enumerate(result.times)
-    ]
+    if export_format == "json":
+        result.metadata["export_format"] = "json"
+        payload = {
+            "metadata": result.metadata,
+            "time": result.times,
+            "variables": {
+                name: {
+                    "unit": result.metadata.get("variable_units", {}).get(name, ""),
+                    "values": result.series[name],
+                }
+                for name in variables
+            },
+        }
+        content = (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+        result.metadata["source_data_sha256"] = hashlib.sha256(content).hexdigest()
+    else:
+        rows = [
+            [t, *[result.series[name][index] for name in variables]]
+            for index, t in enumerate(result.times)
+        ]
+        if long:
+            rows = [
+                ["current", t, name, result.series[name][index]]
+                for name in variables
+                for index, t in enumerate(result.times)
+            ]
+            content = csv_bytes(["Scenario", "Time", "Variable", "Value"], rows)
+        else:
+            content = csv_bytes(["Time", *variables], rows)
+        result.metadata["export_format"] = "csv"
+        result.metadata["export_layout"] = "long" if long else "wide"
+        result.metadata["source_csv_sha256"] = hashlib.sha256(content).hexdigest()
     if plot:
         _render_plot(
             result,
@@ -1585,13 +1635,15 @@ def command_simulate(
             plot,
             dpi=dpi,
             formats=formats,
-            inputs=[path, output, metadata],
+            style=plot_style,
+            inputs=[path, output, metadata_path],
             plot_config=plot_config,
+            theme=theme,
+            size=size,
+            x_variable=x_variable,
         )
-    content = csv_bytes(["Time", *variables], rows)
-    result.metadata["source_csv_sha256"] = hashlib.sha256(content).hexdigest()
     atomic_write(output, content)
-    atomic_write(metadata, json.dumps(result.metadata, ensure_ascii=False, indent=2).encode())
+    atomic_write(metadata_path, json.dumps(result.metadata, ensure_ascii=False, indent=2).encode())
     print(f"仿真完成: {len(result.times)} 个时间点 -> {output}")
     return 0
 
@@ -1611,21 +1663,32 @@ def command_graph(
     dpi=300,
     formats=None,
     plot_config=None,
+    theme="default",
+    size=None,
+    plot_style="auto",
+    x_variable=None,
     **options,
 ) -> int:
     from simulation_runner import run_model
 
     _ensure_output_separate(output, [path])
-    result = run_model(path, variables, strict=strict, **options)
+    run_variables = list(variables)
+    if x_variable and plot_style == "phase" and x_variable not in run_variables:
+        run_variables.append(x_variable)
+    result = run_model(path, run_variables, strict=strict, **options)
     _render_plot(
         result,
-        list(result.series),
+        list(variables),
         output,
         title=title,
         dpi=dpi,
         formats=formats,
+        style=plot_style,
         inputs=[path],
         plot_config=plot_config,
+        theme=theme,
+        size=size,
+        x_variable=x_variable,
     )
     print(f"折线图已导出: {output}")
     return 0
@@ -1641,6 +1704,10 @@ def command_compare(
     dpi=300,
     formats=None,
     plot_config=None,
+    theme="default",
+    size=None,
+    plot_style="auto",
+    x_variable=None,
     **options,
 ) -> int:
     from experiments import plot_experiment
@@ -1649,8 +1716,11 @@ def command_compare(
     _ensure_output_separate(output, [base, *scenarios])
     if not variables:
         raise ValueError("至少指定一个变量 --var")
+    run_variables = list(variables)
+    if x_variable and plot_style == "phase" and x_variable not in run_variables:
+        run_variables.append(x_variable)
     results = [
-        (model.stem, run_model(model, variables, strict=strict, **options))
+        (model.stem, run_model(model, run_variables, strict=strict, **options))
         for model in [base, *scenarios]
     ]
     plot_experiment(
@@ -1660,8 +1730,12 @@ def command_compare(
         title=title,
         dpi=dpi,
         formats=formats,
+        style=plot_style,
         inputs=[base, *scenarios],
         plot_config=plot_config,
+        theme=theme,
+        size=size,
+        x_variable=x_variable,
     )
     print(f"对比图已导出: {output}")
     return 0
@@ -1957,11 +2031,23 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_sim = sub.add_parser("simulate", help="纯 Python 仿真，导出 CSV")
+    p_sim = sub.add_parser("simulate", help="纯 Python 仿真，导出 CSV/JSON")
     p_sim.add_argument("model", type=Path)
     p_sim.add_argument("--output", required=True, type=Path)
     p_sim.add_argument("--var", action="append", help="要导出的变量，可多次；不写时导出全部")
-    p_sim.add_argument("--plot", type=Path, default=None, help="同时导出折线图 PNG")
+    p_sim.add_argument("--plot", type=Path, default=None, help="同时导出折线图")
+    p_sim.add_argument(
+        "--format",
+        dest="export_format",
+        choices=["csv", "json"],
+        default="csv",
+        help="数据导出格式：csv（宽表，默认）或 json（结构化结果，含全部运行参数）",
+    )
+    p_sim.add_argument(
+        "--long",
+        action="store_true",
+        help="CSV 写成 Scenario,Time,Variable,Value 长表（plot-data 可直接读回）",
+    )
     p_sim.add_argument(
         "--keep-going", action="store_true", help="求值失败时继续输出，并把失败变量置零。"
     )
@@ -2014,7 +2100,7 @@ def build_parser() -> argparse.ArgumentParser:
     from result_plotting import plot_options
 
     for target in (p_sim, p_graph, p_cmp):
-        plot_options(target)
+        plot_options(target, style=True)
         target.add_argument("--backend", choices=["builtin", "pysd"], default="builtin")
         target.add_argument("--set", action="append", default=[], dest="parameters")
         target.add_argument("--time-step", type=float)
@@ -2039,6 +2125,10 @@ def main() -> int:
             "dpi": args.dpi,
             "formats": args.formats,
             "plot_config": args.plot_config,
+            "theme": args.theme,
+            "size": args.size,
+            "plot_style": args.plot_style,
+            "x_variable": args.x_var,
         }
     if args.command == "simulate":
         return command_simulate(
@@ -2047,6 +2137,8 @@ def main() -> int:
             args.var,
             getattr(args, "plot", None),
             not args.keep_going,
+            export_format=args.export_format,
+            long=args.long,
             **options,
         )
     if args.command == "graph":

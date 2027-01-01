@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "title": "库存补货模型快速上手（Vensim PLE 及以上）",
+  "subtitle": "打开模型、检查方程与单位、进入仿真设置并运行",
+  "description": "用仓库自带的库存补货示例演示 Vensim 的基本操作：打开模型、Check Model、Units Check、Simulation Setup、运行仿真并查看结果。整个过程只需要 Vensim PLE 已有的功能；在 Windows 真机上用 manual 命令逐步截图后可直接作为操作手册。",
+  "author": "vensim-skill",
+  "model": "assets/examples/inventory_zh.mdl",
+  "edition_required": "ple",
+  "steps": [
+    {
+      "id": "launch",
+      "title": "启动 Vensim",
+      "action": {"type": "launch"},
+      "instruction": "在 Windows 开始菜单或桌面快捷方式打开 Vensim；manual 命令会自动启动检测到的 Vensim 可执行文件。",
+      "expect": "出现 Vensim 主窗口和菜单栏。"
+    },
+    {
+      "id": "open_model",
+      "title": "打开示例模型",
+      "action": {"type": "open_model", "path": "assets/examples/inventory_zh.mdl"},
+      "instruction": "按 Ctrl+O（File > Open Model），选择 inventory_zh.mdl 并回车。",
+      "expect": "标题栏显示模型名，画布显示“库存”存量、补货与销售两个流量、调整时间、目标库存、需求、发货时间、初始库存及 B1/B2 回路标记。"
+    },
+    {
+      "id": "check_model",
+      "title": "检查模型",
+      "action": {"type": "check_model"},
+      "instruction": "按 Ctrl+T（Model > Check Model）。",
+      "expect": "检查窗口列出模型方程没有错误；如有未使用变量的提示，按报告里的对象 ID 处理。"
+    },
+    {
+      "id": "units_check",
+      "title": "检查单位",
+      "action": {"type": "units_check"},
+      "instruction": "按 Ctrl+U（Model > Units Check）。",
+      "expect": "单位检查窗口没有量纲错误。"
+    },
+    {
+      "id": "simulation_setup",
+      "title": "进入仿真设置",
+      "action": {"type": "simulation_setup"},
+      "instruction": "按 Ctrl+E（Simulate > Simulation Setup；PLE 中同时可用工具栏 Set 按钮）。",
+      "expect": "模型里的常量可以修改；可在 Changes 页载入 .cin 变更文件（该页在 PLE 中不可用）。"
+    },
+    {
+      "id": "run",
+      "title": "运行仿真",
+      "action": {"type": "run_simulation"},
+      "instruction": "按 Ctrl+R（工具栏 Run）。",
+      "expect": "生成名为 Current 的运行结果。"
+    },
+    {
+      "id": "close",
+      "title": "退出 Vensim",
+      "action": {"type": "quit"},
+      "screenshot": false,
+      "instruction": "按 Alt+F4 关闭 Vensim；如有保存提示按提示处理。",
+      "expect": "Vensim 窗口关闭。"
+    }
+  ]
+}

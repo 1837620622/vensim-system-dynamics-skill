@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "title": "Vensim 自检（vensim-skill）",
+  "subtitle": "打开示例模型 → Check Model → Units Check → 仿真 → 截图",
+  "description": "由 vensim-selftest 使用的内置真机自检过程：逐步驱动本机 Vensim，核对每一步窗口响应并保存截图。截图真实来自本机 Vensim 窗口。",
+  "author": "vensim-skill",
+  "model": "assets/examples/inventory_zh.mdl",
+  "steps": [
+    {
+      "id": "launch",
+      "title": "启动 Vensim",
+      "action": {"type": "launch"},
+      "instruction": "启动本机 Vensim（由 vensim-info 检测到的可执行文件，或 --vensim-exe 指定）。",
+      "expect": "出现 Vensim 主窗口。"
+    },
+    {
+      "id": "open",
+      "title": "打开示例模型",
+      "action": {"type": "open_model", "path": "assets/examples/inventory_zh.mdl"},
+      "instruction": "按 Ctrl+O 打开仓库自带的库存补货示例模型 inventory_zh.mdl。",
+      "expect": "主窗口标题显示模型名，画布显示存量流量图。"
+    },
+    {
+      "id": "check",
+      "title": "Check Model",
+      "action": {"type": "check_model"},
+      "instruction": "按 Ctrl+T（Model > Check Model）。",
+      "expect": "弹出检查结果窗口，没有错误提示。"
+    },
+    {
+      "id": "units",
+      "title": "Units Check",
+      "action": {"type": "units_check"},
+      "instruction": "按 Ctrl+U（Model > Units Check）。",
+      "expect": "弹出单位检查结果窗口，没有量纲错误。"
+    },
+    {
+      "id": "run",
+      "title": "运行仿真",
+      "action": {"type": "run_simulation"},
+      "instruction": "按 Ctrl+R（等同于工具栏 Run 按钮）。",
+      "expect": "生成运行结果（数据集 Current）。"
+    }
+  ]
+}

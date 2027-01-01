@@ -17,8 +17,6 @@ if sys.version_info < (3, 10):  # noqa: UP036 - 旧解释器上给出可读的�
     raise SystemExit("ERROR: Vensim skill 需要 Python 3.10 或更新版本")
 sys.dont_write_bytecode = True
 
-__version__ = "2.7.4"
-
 TOOLS_DIR = Path(__file__).resolve().parent
 ROOT_DIR = TOOLS_DIR.parent
 if str(TOOLS_DIR) not in sys.path:
@@ -27,6 +25,7 @@ if str(TOOLS_DIR) not in sys.path:
 import model_builder  # noqa: E402
 import vensim_autolayout  # noqa: E402
 import vensim_engine  # noqa: E402
+from version import __version__  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # 子命令转发
@@ -214,20 +213,33 @@ HELP = """Vensim System Dynamics Skill
          [--config layout.json] [--style monochrome|native-blue|preserve]
          [--split-shadows] [--preview p.html]
   visual m.mdl [--strict]             交叉、穿字、重叠、过短箭头与 <Time> 预留区检查
-  preview m.mdl --output p.html       几何调试预览，不能替代原生导出图
+  preview m.mdl --output p.html|.svg|.png [--size 4k] [--view 名称]
+                                      草图预览；PNG 按 MDL 几何渲染，可出 1080p/2k/4k
+
+诊断与质量
+  diagnose m.mdl [--output report.json] [--dt-check] [--strict]
+                                      静态/单位/极性/草图/数值/步长诊断（debug 同义），逐条给修复建议
+  crosscheck m.mdl --var 变量 --output check.json   内置 Euler 与 PySD 逐点比较
 
 仿真与图表
-  simulate m.mdl [--var 变量] [--output r.csv] [--backend builtin|pysd]
-  crosscheck m.mdl --var 变量 --output check.json   内置 Euler 与 PySD 逐点比较
-  graph m.mdl --var 变量 --output r.png
+  simulate m.mdl [--var 变量] [--output r.csv|.json] [--format csv|json] [--long]
+         [--size 1080p|2k|4k|宽x高] [--style default|plain|report] [--dpi 300]
+  graph m.mdl --var 变量 --output r.png [--size 4k] [--style report]
   compare base.mdl --scenario policy.mdl --var 变量 --output c.png
-  plot-data series.csv --output r.png --time-unit 单位
+  plot-data series.csv --output r.png [--plot-style lines|band|phase|grid] [--x-var 变量]
   vensim-script m.mdl --spec scenarios.json [--var 变量] --output-dir dss
                                       生成 .cin/.vgd/.cmd，在 Vensim DSS 里出原生结果图
-  experiment m.mdl --spec experiment.json --output-dir results
+  experiment m.mdl --spec experiment.json --output-dir results [--plot figures/runs.png --size 4k]
   convergence m.mdl --var 变量 --output convergence.json
   calibrate m.mdl --spec calibration.json --data observed.csv --output-dir fit
   optimize m.mdl --spec policy.json --output-dir policy
+
+Vensim 真机与手册（Windows）
+  vensim-info [--edition ple|ple+|pro|dss]    检测本机 Vensim 安装、版本与功能矩阵/门控
+  capture --output shot.png [--window Vensim] 截取当前 Vensim 窗口为无损 PNG
+  manual procedure.json --output-dir out [--check]
+                                      按过程文件逐步驱动 Vensim、截图并生成 manual.md/html/json
+  vensim-selftest --output-dir out     真机自检：打开示例→Check→Units→仿真→截图→小手册
 
 各命令加 --help 查看完整参数；--version 显示版本。排版只改草图坐标与连线形状，不改方程。
 build、cld 有箭头缺极性时退出码为 1，与 check --strict 一致。
@@ -290,6 +302,26 @@ def main(argv: list[str] | None = None) -> int:
         return _invoke(dss_main, rest, "skill.sh vensim-script")
     if cmd == "crosscheck":
         return _invoke(_crosscheck, rest, "skill.sh crosscheck")
+    if cmd in {"diagnose", "debug"}:
+        import diagnose
+
+        return _invoke(diagnose.main, rest, f"skill.sh {cmd}")
+    if cmd == "vensim-info":
+        import vensim_manual
+
+        return _invoke(vensim_manual.main_info, rest, "skill.sh vensim-info")
+    if cmd == "capture":
+        import vensim_manual
+
+        return _invoke(vensim_manual.main_capture, rest, "skill.sh capture")
+    if cmd == "manual":
+        import vensim_manual
+
+        return _invoke(vensim_manual.main_manual, rest, "skill.sh manual")
+    if cmd == "vensim-selftest":
+        import vensim_manual
+
+        return _invoke(vensim_manual.main_selftest, rest, "skill.sh vensim-selftest")
     print(f"ERROR: 未知命令 {cmd}，运行 --help 查看用法", file=sys.stderr)
     return 2
 

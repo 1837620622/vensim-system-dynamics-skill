@@ -4,7 +4,7 @@ description: "Build, lay out, check and simulate Vensim system dynamics models (
 license: "Source-available; non-commercial free, commercial licence required; see LICENSE"
 compatibility: "Python 3.10+ on Windows, macOS and Linux (CI: Ubuntu, macOS, Windows; Python 3.10-3.12). Build, layout, check and the built-in simulation use the standard library only. Optional: PySD for crosscheck, matplotlib for plots, SciPy for calibrate/optimize, networkx for the planarity check. Vensim for native .mdl checks and structure pictures; Vensim DSS for command scripts and Changes (.cin) files (not available in PLE or PLE Plus per Ventana documentation)."
 metadata:
-  version: "2.7.4"
+  version: "2.8.0"
 ---
 
 # Vensim 建模、排版与仿真
@@ -23,8 +23,9 @@ metadata:
 8. **每条箭头都标正负号，这是原则性要求。** SFD 和 CLD 里的每条信息箭头（含常量引出的箭头和存量初值箭头）都要有 `+` 或 `-`，`build` 默认 `polarity: all`。符号按方程判断，不按变量名或曲线涨跌猜；方程推不出的按基准运行数值偏导确定，仍推不出的（时间开关、平滑或延迟时间、分母可正可负的比值等）由建模者按经济或物理含义在 `links` 里写明，并在说明里写成立的取值范围。`build`、`cld` 遇到无极性箭头时退出码为 1（草稿阶段可加 `--allow-unsigned`），`check --strict` 同样失败。已有 MDL 没有 JSON 时用 `fix --apply-polarity` 补写方程或数值偏导推得出的符号，它不改方程，推不出的列在 `unsigned_remaining` 里，由建模者判断后在 Vensim 里补标并在说明里写依据。用 `feedback` 核对回路，未标号箭头的 `suggested` 字段给出建议符号和来源。
 9. **参数来自当前资料。** 时间范围、初值、参数、情景幅度、抽样次数和种子都按当前任务确定；示例和参考模型里的数值不能拿来填空。缺资料时列出缺项。
 10. **结果图用 Python 出，默认无标题。** 坐标框细线、刻度朝内、无网格；颜色和线型同时区分曲线；超过 8 条曲线分组出图（`max_lines`），蒙特卡洛画分位带；数据不平滑、不删点。样式依据见 [RESULT_PLOTS.md](references/RESULT_PLOTS.md)。
-11. **结构图从 Vensim 导出。** `preview` 生成的 HTML/SVG 用估算字宽，只用来定位问题。没有 Vensim 时交付 MDL 和检查报告，并写明“未在 Vensim 中核对”。
-12. **如实报告。** 几何检查通过（`pass`）和已在 Vensim 中核对是两回事；没做的检查不能写成通过。内置引擎或 PySD 的结果不能说成 Vensim 原生运行。
+11. **结构图从 Vensim 导出。** `preview` 生成的 HTML/SVG/PNG 用估算字宽，只用来定位问题和交付前的结构示意（PNG 可出 1080p/2k/4K）。没有 Vensim 时交付 MDL 和检查报告，并写明“未在 Vensim 中核对”。
+12. **如实报告。** 几何检查通过（`pass`）和已在 Vensim 中核对是两回事；没做的检查不能写成通过。内置引擎或 PySD 的结果不能说成 Vensim 原生运行。真机操作和截图只来自 `manual`/`vensim-selftest` 在 Windows + Vensim 上的实际执行；没有真机运行时不得输出截图或宣称手册已完成。
+13. **先诊断再结论。** 交付前跑 `diagnose --dt-check`：静态（未定义变量、语法、循环依赖、时间设置）、单位、极性、草图、数值（非有限值/数量级/负存量）问题逐条处理；报告里区分“已在本机验证”和“需要在 Vensim 里核对”。
 
 ## 工作顺序
 
@@ -33,8 +34,8 @@ metadata:
 3. 新模型：照模板写建模 JSON（格式见 [SPECIFICATIONS.md](references/SPECIFICATIONS.md)），`build` 生成 MDL，排版、极性和回路核对一起完成（二十几个变量约需 15 秒，上百个变量、多个视图时几分钟，多视图按 CPU 数并行，不要中断）。需要因果回路图时用同一份 JSON 跑 `cld`，得到每个子系统一张 CLD 和一张总体 CLD。输出里的每条“建议”都要处理：名字过长就精简，没声明的回路按给出的条目补进 `feedback_loops`，常量被移到别的视图就改 JSON；改完重新 `build`。
 4. 已有模型：先 `check --strict`；缺极性就 `fix --apply-polarity --output 新文件`，缺单位用 `fix --units-map`，没人用的输出指标用 `fix --mark-supplementary`（几个选项可一次写）。然后 `layout` 输出新文件，`visual --strict` 和 `check --strict` 复查；不合格时按报告里的对象 ID 处理，必要时用 `node_positions` 固定个别变量后重跑。单个视图排版默认最多 180 秒（`VENSIM_SKILL_LAYOUT_SECONDS` 可调，0 表示不限），到时返回当前最好的版面。
 5. 在 Vensim 中打开每个视图，运行 Check Model 和 Units Check，导出结构图。
-6. 仿真和实验：`simulate`、`experiment`、`convergence`；装了 PySD 时用 `crosscheck` 对照。结果图用 `graph` 或 `plot-data`（默认 Vensim DSS 风格）；要 Vensim 原生结果图时用 `vensim-script` 生成 `.cin`、`.vgd` 和 `.cmd`，在 Vensim DSS 中运行。
-7. 交付 MDL、CSV、运行清单（`.run.json`）、图件和检查报告；不交付 `preview` 调试图和临时文件。
+6. 仿真和实验：`simulate`、`experiment`、`convergence`；装了 PySD 时用 `crosscheck` 对照。结果图用 `graph` 或 `plot-data`（默认 Vensim DSS 风格，`--style default|plain|report`，`--size 1080p|2k|4k|宽x高`，`--plot-style lines|band|phase|grid`）；要 Vensim 原生结果图时用 `vensim-script` 生成 `.cin`、`.vgd` 和 `.cmd`，在 Vensim DSS 中运行（PLE/PLE+ 不支持命令脚本与 `.cin`，见 [VENSIM_EDITIONS.md](references/VENSIM_EDITIONS.md)）。
+7. 交付 MDL、CSV/JSON（含`.run.json` 完整参数）、图件、诊断报告（`diagnose`）和检查报告；不交付 `preview` 调试图和临时文件。需要真实 Vensim 操作手册时，在 Windows + Vensim 机器上写过程 JSON（[procedures/README.md](assets/procedures/README.md)）跑 `manual`，或先用 `vensim-selftest` 自检。
 
 ## 命令
 
@@ -52,13 +53,21 @@ metadata:
 ./skill.sh layout work/model.mdl --output work/model_layout.mdl          # 默认 auto
 ./skill.sh layout work/model.mdl --output work/redrawn.mdl --mode natural
 ./skill.sh visual work/model_layout.mdl --strict
-./skill.sh simulate work/model_layout.mdl --output results/base.csv     # 不写 --var 导出全部变量
+./skill.sh simulate work/model_layout.mdl --output results/base.csv     # 不写 --var 导出全部变量；--format json / --long 可选
+./skill.sh diagnose work/model_layout.mdl --output results/diagnose.json --dt-check
+./skill.sh graph work/model_layout.mdl --var 库存 --output figures/stock_4k.png --size 4k --style report
+./skill.sh preview work/model_layout.mdl --output figures/model.png --size 4k   # 结构图 PNG（估算字宽）
 ./skill.sh crosscheck work/model_layout.mdl --var 库存 --output results/crosscheck.json
 ./skill.sh experiment work/model_layout.mdl --spec experiment.json --output-dir results/runs --plot figures/runs.png
 ./skill.sh convergence work/model_layout.mdl --var 库存 --output results/convergence.json
 ./skill.sh calibrate work/model_layout.mdl --spec calibration.json --data observed.csv --output-dir results/fit
 ./skill.sh optimize work/model_layout.mdl --spec policy.json --output-dir results/policy
 ./skill.sh vensim-script work/model_layout.mdl --spec experiment.json --output-dir results/dss   # Vensim DSS 原生结果图
+# Windows 真机（需本机安装 Vensim；其他平台只能 --check）：
+./skill.sh vensim-info
+./skill.sh vensim-selftest --output-dir results/selftest
+./skill.sh capture --output figures/vensim_window.png
+./skill.sh manual assets/procedures/quickstart_inventory_zh.json --output-dir results/manual
 ```
 
 各命令加 `--help` 查看完整参数，`--version` 显示版本。输出文件已存在时命令会拒绝覆盖，重跑请换新文件名或新目录。
@@ -70,8 +79,10 @@ metadata:
 | [APPEARANCE.md](references/APPEARANCE.md) | 排版、视图划分、排版模式和配置 |
 | [FEEDBACK.md](references/FEEDBACK.md) | 箭头极性、R/B 回路判断与标注位置 |
 | [SIMULATION.md](references/SIMULATION.md) | 支持的函数、时间设置、后端对照、批量实验、校准与政策搜索、研究报告要求 |
-| [RESULT_PLOTS.md](references/RESULT_PLOTS.md) | 结果图样式与可调参数 |
-| [SPECIFICATIONS.md](references/SPECIFICATIONS.md) | 建模、实验、校准 JSON 的字段 |
+| [RESULT_PLOTS.md](references/RESULT_PLOTS.md) | 结果图样式、尺寸预设（4K）、风格与绘图类型 |
+| [NOTATION.md](references/NOTATION.md) | 符号、布局、结果图规范的官方与文献依据 |
+| [VENSIM_EDITIONS.md](references/VENSIM_EDITIONS.md) | PLE/PLE+/Pro/DSS 功能矩阵、快捷键、`vensim-info` 检测来源与门控 |
+| [SPECIFICATIONS.md](references/SPECIFICATIONS.md) | 建模、实验、校准 JSON 与过程文件字段 |
 | [REFERENCES.md](references/REFERENCES.md) | 规则依据与已知边界 |
 | [reference_models](assets/reference_models/README.md) | 7 个真实教材模型；遇到老化链、绕行支路、多视图时先看作者怎么画 |
 

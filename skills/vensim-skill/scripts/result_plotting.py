@@ -32,30 +32,38 @@ SIZE_MAX_SIDE = 8000
 MAX_PIXELS = 100_000_000
 BASE_WIDTH_INCHES = 6.3
 
-# 视觉风格预设：default = Vensim DSS 风格（2.7.x 及以前的输出）；plain = 黑白印刷；
-# report = 期刊报告（Okabe-Ito 色盲安全配色，停用曲线编号）。
+# 色盲安全默认配色（Okabe & Ito 2008）：default、report 与 --palette okabe-ito 共用；
+# plain 全黑靠线型区分，供黑白打印使用。
+OKABE_ITO = [
+    "#0072B2",
+    "#D55E00",
+    "#009E73",
+    "#CC79A7",
+    "#E69F00",
+    "#56B4E9",
+    "#000000",
+    "#999999",
+]
+PALETTE_NAMES = {"okabe-ito": OKABE_ITO, "okabe": OKABE_ITO, "colorblind": OKABE_ITO}
+
+# 单栏（A4 双栏期刊的一栏，约 3.5 in，即 1/4 页宽）下的最小有效字号要求：
+# 默认画布 6.3 in、正文字号 12 pt、刻度 0.9 倍、图例/曲线编号 11 pt，缩到 3.5 in 后约 6.0 pt。
+COLUMN_WIDTH_INCHES = 3.5
+MIN_EFFECTIVE_POINT = 6.0
+
 STYLE_PRESETS = {
-    "default": {},
+    "default": {"colors": OKABE_ITO, "legend_font_size": 11},
     "plain": {
         "colors": ["#000000"],
         "line_styles": ["-", "--", "-.", ":"],
         "number_lines": True,
     },
     "report": {
-        "colors": [
-            "#0072B2",
-            "#D55E00",
-            "#009E73",
-            "#CC79A7",
-            "#E69F00",
-            "#56B4E9",
-            "#000000",
-            "#999999",
-        ],
+        "colors": OKABE_ITO,
         "line_width": 1.6,
         "number_lines": False,
         "marker_size": 6,
-        "legend_font_size": 9.5,
+        "legend_font_size": 11,
     },
 }
 PLOT_STYLES = ("auto", "lines", "band", "phase", "grid")
@@ -92,6 +100,61 @@ def parse_size(spec):
     return width, height
 
 
+def parse_limits(spec):
+    """解析 --xlim / --ylim：形如 '0,60' 或 '-1..5'，返回 (下限, 上限)。"""
+    if spec is None:
+        return None
+    if isinstance(spec, (tuple, list)) and len(spec) == 2:
+        low, high = spec
+    else:
+        text = str(spec).strip()
+        match = re.fullmatch(
+            r"\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(?:,|\.\.|;)\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*",
+            text,
+        )
+        if not match:
+            raise ValueError("--xlim/--ylim 写成 下限,上限（如 --xlim 0,60）")
+        low, high = float(match[1]), float(match[2])
+    if (
+        isinstance(low, bool)
+        or isinstance(high, bool)
+        or not isinstance(low, (int, float))
+        or not isinstance(high, (int, float))
+    ):
+        raise ValueError("--xlim/--ylim 的上下限必须是数值")
+    low, high = float(low), float(high)
+    if not (math.isfinite(low) and math.isfinite(high)) or low >= high:
+        raise ValueError("--xlim/--ylim 的上下限必须是有限数值且下限小于上限")
+    return low, high
+
+
+def parse_palette(spec):
+    """解析 --palette：内置色盲安全配色名，或含 #RRGGBB 列表的 JSON 文件。返回 (colors, name)。"""
+    if spec is None:
+        return None
+    text = str(spec).strip()
+    if text.lower() in PALETTE_NAMES:
+        return list(PALETTE_NAMES[text.lower()]), text.lower()
+    path = Path(text)
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"--palette 文件不是有效 JSON: {exc}") from exc
+        colors = data.get("colors") if isinstance(data, dict) else data
+        hex_color = re.compile(r"#[0-9a-fA-F]{6}")
+        if (
+            not isinstance(colors, list)
+            or not colors
+            or not all(isinstance(c, str) and hex_color.fullmatch(c) for c in colors)
+        ):
+            raise ValueError("--palette 文件需要 #RRGGBB 颜色列表（或含 colors 字段的对象）")
+        return colors, str(path)
+    raise ValueError(
+        "--palette 只接受 okabe-ito（okabe/colorblind 同义）或包含颜色列表的 JSON 文件"
+    )
+
+
 def plot_options(parser, style=False):
     parser.add_argument("--dpi", type=int, default=300, help="PNG 分辨率，72–1200，默认 300")
     parser.add_argument(
@@ -103,13 +166,30 @@ def plot_options(parser, style=False):
         dest="theme",
         choices=list(STYLE_PRESETS),
         default="default",
-        help="绘图风格预设：default（Vensim DSS 风格，默认）、plain（黑白印刷）、report（期刊报告）",
+        help="绘图风格预设：default（Vensim DSS 风格 + 色盲安全配色，默认）、plain（黑白印刷）、report（期刊报告）",
     )
     parser.add_argument("--formats", help="额外导出格式，逗号分隔，如 png,pdf,svg")
     parser.add_argument("--plot-config", type=Path, help="样式 JSON，字段见 plot_config.json")
+    parser.add_argument(
+        "--xlabel", default=None, help="横轴标题（默认 Time (单位)；相位图为横轴变量名 (单位)）"
+    )
+    parser.add_argument("--ylabel", default=None, help="纵轴标题（默认 变量名 (单位)）")
+    parser.add_argument("--xlim", default=None, help="横轴显示范围 下限,上限（默认取数据全程）")
+    parser.add_argument("--ylim", default=None, help="纵轴显示范围 下限,上限（默认按数据范围取整）")
+    parser.add_argument(
+        "--palette",
+        default=None,
+        help="配色：okabe-ito（色盲安全）或 JSON 颜色列表文件；默认随 --style",
+    )
     if style:
         parser.add_argument("--plot-style", choices=list(PLOT_STYLES), default="auto")
         parser.add_argument("--x-var", help="相位图的横轴变量（配合 --plot-style phase 使用）")
+        parser.add_argument(
+            "--panel-labels",
+            action="store_true",
+            default=None,
+            help="小多图（--plot-style grid）每个子图加 (a)(b)(c) 面板编号",
+        )
 
 
 def _number(value, low, high, integer=False):
@@ -118,17 +198,22 @@ def _number(value, low, high, integer=False):
     return math.isfinite(value) and low <= value <= high
 
 
-def load_plot_config(path=None, theme="default"):
-    """读取默认样式，叠加风格预设，再按用户 JSON 覆盖；未知字段和越界数值直接报错。"""
+def load_plot_config(path=None, theme="default", palette=None):
+    """读取默认样式，叠加风格预设，再按用户 JSON 与 --palette 覆盖；未知字段和越界数值直接报错。"""
     if theme not in STYLE_PRESETS:
         raise ValueError("style 只能是 default、plain 或 report")
     config = json.loads(CONFIG_TEMPLATE.read_text(encoding="utf-8"))
     config.update(STYLE_PRESETS[theme])
+    config["palette"] = "okabe-ito" if theme in {"default", "report"} else "black"
     if path:
         overrides = json.loads(Path(path).read_text(encoding="utf-8-sig"))
         if not isinstance(overrides, dict) or set(overrides) - set(config):
             raise ValueError("plot-config 含未知字段，可用字段见 plot_config.json")
         config.update(overrides)
+    if palette is not None:
+        colors, name = parse_palette(palette)
+        config["colors"] = colors
+        config["palette"] = name
     ranges = {
         "width_inches": (3, 14),
         "height_inches": (2, 10),
@@ -140,7 +225,7 @@ def load_plot_config(path=None, theme="default"):
     for key, (low, high) in ranges.items():
         if not _number(config[key], low, high):
             raise ValueError(f"{key} 必须在 {low} 到 {high} 之间")
-    for key, low, high in (("marker_repeats", 1, 20), ("max_lines", 1, 30)):
+    for key, low, high in (("marker_repeats", 1, 20), ("max_lines", 1, 30), ("phase_arrows", 0, 4)):
         if not _number(config[key], low, high, integer=True):
             raise ValueError(f"{key} 必须为 {low} 到 {high} 的整数")
     for key in ("band_outer_alpha", "band_inner_alpha"):
@@ -148,7 +233,7 @@ def load_plot_config(path=None, theme="default"):
             raise ValueError(f"{key} 必须在 0.01 到 1 之间")
     if not isinstance(config["x_label"], str) or len(config["x_label"]) > 80:
         raise ValueError("x_label 必须是 80 字以内的字符串，空串表示 Time (单位)")
-    for key in ("number_lines", "show_grid", "integer_time_ticks"):
+    for key in ("number_lines", "show_grid", "integer_time_ticks", "panel_labels"):
         if not isinstance(config[key], bool):
             raise ValueError(f"{key} 必须为布尔值")
     if not isinstance(config["font_family"], list) or not all(
@@ -174,6 +259,20 @@ def load_plot_config(path=None, theme="default"):
     ):
         raise ValueError("颜色必须写成 #RRGGBB，colors 至少一种")
     return config
+
+
+def effective_font_points(config, width_inches=None):
+    """按单栏宽（1/4 页宽 3.5 in）估算各类文字的有效字号（pt），用于可读性核验。"""
+    width = width_inches or config["width_inches"]
+    factor = COLUMN_WIDTH_INCHES / width
+    font = config["font_size"]
+    legend = config["legend_font_size"]
+    return {
+        "tick": round(font * 0.9 * factor, 3),
+        "axis": round(font * factor, 3),
+        "legend": round(legend * factor, 3),
+        "curve_label": round(legend * factor, 3),
+    }
 
 
 def output_paths(output, variables, formats=None, combined=False):
@@ -341,13 +440,70 @@ def _integer_ticks(axis, times):
         axis.xaxis.set_major_formatter(StrMethodFormatter("{x:.0f}"))
 
 
-def style_axis(axis, xlabel, ylabel="", title="", config=None, times=None):
-    """四边黑色细框、刻度朝内、默认无网格，接近 Vensim DSS 和期刊插图。"""
+def _nice_limits(lo, hi, nbins=6):
+    """坐标轴范围取整：覆盖全部数据，端点落在整齐刻度上，且留白不超过数据跨度的 40%。"""
+    from matplotlib.ticker import MaxNLocator
+
+    lo, hi = float(min(lo, hi)), float(max(lo, hi))
+    if not (math.isfinite(lo) and math.isfinite(hi)):
+        raise ValueError("坐标轴数据范围必须是有限数值")
+    if hi - lo <= 0:
+        delta = max(abs(lo), 1.0) * 0.05
+        lo, hi = lo - delta, hi + delta
+    span = hi - lo
+    ticks = [
+        float(v) for v in MaxNLocator(nbins=nbins, steps=[1, 2, 2.5, 5, 10]).tick_values(lo, hi)
+    ]
+    diffs = sorted(
+        {round(b - a, 12) for a, b in zip(ticks, ticks[1:], strict=False) if b - a > 1e-12}
+    )
+    step = diffs[0] if diffs else span / nbins
+    new_lo = math.floor(lo / step + 1e-9) * step
+    new_hi = math.ceil(hi / step - 1e-9) * step
+    if new_lo > lo:
+        new_lo -= step
+    if new_hi < hi:
+        new_hi += step
+    if new_hi - new_lo > 1.4 * span:
+        pad = 0.04 * span
+        new_lo, new_hi = lo - pad, hi + pad
+    return new_lo, new_hi
+
+
+def style_axis(
+    axis,
+    xlabel,
+    ylabel="",
+    title="",
+    config=None,
+    times=None,
+    xlim=None,
+    ylim=None,
+    equal_aspect=False,
+    panel_label=None,
+    aspect_adjustable=None,
+):
+    """四边细框、刻度朝内、默认无网格；字号随画布缩放，轴标题可被覆盖。"""
     config = config or load_plot_config()
     scale = config.get("_scale", 1.0)
-    axis.set_xlabel(config.get("x_label") or xlabel)
+    font = config["font_size"]
+    axis.set_xlabel(xlabel, fontsize=font)
     if ylabel:
-        axis.set_ylabel(ylabel)
+        axis.set_ylabel(ylabel, fontsize=font)
+    axis.tick_params(axis="both", labelsize=font * 0.9)
+    if title:
+        axis.set_title(title, fontsize=font + 1)
+    if panel_label:
+        axis.text(
+            0.015,
+            0.975,
+            panel_label,
+            transform=axis.transAxes,
+            ha="left",
+            va="top",
+            fontsize=font * 0.95,
+            zorder=9,
+        )
     if config["show_grid"]:
         axis.grid(True, color=config["grid_color"], linewidth=0.5 * scale)
     else:
@@ -364,43 +520,239 @@ def style_axis(axis, xlabel, ylabel="", title="", config=None, times=None):
         right=True,
         pad=4 * scale,
     )
-    axis.margins(x=0, y=0.06)
+    axis.margins(x=0, y=0)
     axis.ticklabel_format(axis="y", useOffset=False, style="plain")
-    if config.get("integer_time_ticks", True) and times is not None:
+    if xlim is not None:
+        axis.set_xlim(float(xlim[0]), float(xlim[1]))
+    elif times:
+        axis.set_xlim(min(times), max(times))
+    if ylim is not None:
+        axis.set_ylim(float(ylim[0]), float(ylim[1]))
+    if config.get("integer_time_ticks", True) and times is not None and not equal_aspect:
         _integer_ticks(axis, list(times))
-    if title:
-        axis.set_title(title, fontsize=config["font_size"] + 1)
+    if equal_aspect:
+        adjustable = aspect_adjustable or (
+            "box" if (xlim is not None or ylim is not None) else "datalim"
+        )
+        axis.set_aspect("equal", adjustable=adjustable)
 
 
-def _legend(axis, count, config):
-    if count < 2:
+# ---------------------------- 图例与曲线编号的避让 ----------------------------
+
+
+def _rects_intersect(a, b, pad=0.0):
+    return (
+        a[0] - pad < b[2] + pad
+        and b[0] - pad < a[2] + pad
+        and a[1] - pad < b[3] + pad
+        and b[1] - pad < a[3] + pad
+    )
+
+
+def _dense_display_points(axis, curves, factor=4):
+    """把每条曲线插值加密后换算到显示坐标，用于碰撞检查。"""
+    import numpy as np
+
+    result = []
+    for xs, ys in curves:
+        xs = [float(v) for v in xs]
+        ys = [float(v) for v in ys]
+        if not xs:
+            result.append(np.empty((0, 2)))
+            continue
+        dx, dy = [], []
+        for i in range(len(xs) - 1):
+            for k in range(factor):
+                t = k / factor
+                dx.append(xs[i] + (xs[i + 1] - xs[i]) * t)
+                dy.append(ys[i] + (ys[i + 1] - ys[i]) * t)
+        dx.append(xs[-1])
+        dy.append(ys[-1])
+        result.append(axis.transData.transform(np.column_stack([dx, dy])))
+    return result
+
+
+def _rect_hits_points(rect, point_sets, pad=0.0):
+    x0, y0, x1, y1 = rect[0] - pad, rect[1] - pad, rect[2] + pad, rect[3] + pad
+    for arr in point_sets:
+        if len(arr) == 0:
+            continue
+        if ((arr[:, 0] >= x0) & (arr[:, 0] <= x1) & (arr[:, 1] >= y0) & (arr[:, 1] <= y1)).any():
+            return True
+    return False
+
+
+def _fit_outside_legend(figure, axis):
+    """图例放在坐标区右侧时，把坐标区右边界收进来，保证图例完整落在画布内。"""
+    legend = axis.get_legend()
+    if legend is None:
         return
+    for _ in range(4):
+        figure.canvas.draw()
+        renderer = figure.canvas.get_renderer()
+        box = legend.get_window_extent(renderer)
+        overflow = box.x1 - (figure.bbox.width - 4)
+        if overflow <= 0:
+            return
+        position = axis.get_position()
+        new_right = position.x1 - (overflow / figure.bbox.width) * 1.15 - 0.01
+        if new_right < 0.35:
+            new_right = 0.35
+        figure.subplots_adjust(right=new_right)
+
+
+def _place_legend(figure, axis, count, config, curves):
+    """图例优先放在坐标区内真正不与曲线相交的角落；放不下时移到坐标区右侧外。"""
+    if count < 2:
+        return None, "none"
     options = {"frameon": False, "fontsize": config["legend_font_size"], "handlelength": 2.8}
-    if count <= 6:
-        axis.legend(loc="best", **options)
-    else:
-        # 曲线较多时图例放到坐标区下方，避免压住曲线
-        axis.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=2, **options)
+    if count > 6:
+        legend = axis.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=2, **options)
+        return legend, "below"
+    dense = _dense_display_points(axis, curves, factor=4)
+    for loc in (
+        "best",
+        "upper right",
+        "upper left",
+        "lower right",
+        "lower left",
+        "upper center",
+        "lower center",
+        "center right",
+        "center left",
+    ):
+        legend = axis.legend(loc=loc, **options)
+        figure.canvas.draw()
+        renderer = figure.canvas.get_renderer()
+        box = legend.get_window_extent(renderer)
+        axes_box = axis.get_window_extent(renderer)
+        rect = (box.x0, box.y0, box.x1, box.y1)
+        inside = (
+            rect[0] >= axes_box.x0
+            and rect[2] <= axes_box.x1
+            and rect[1] >= axes_box.y0
+            and rect[3] <= axes_box.y1
+        )
+        if inside and not _rect_hits_points(rect, dense, pad=3.0):
+            return legend, "inside"
+        legend.remove()
+    legend = axis.legend(loc="center left", bbox_to_anchor=(1.02, 0.5), **options)
+    return legend, "outside_right"
 
 
-def lines_figure(results, variable, xlabel, title="", config=None):
+def _label_color(axis, index, config):
+    color = axis.lines[index].get_color() if index < len(axis.lines) else config["colors"][0]
+    if isinstance(color, str) and color.upper() == "#FFFFFF":
+        return "#000000"
+    return color
+
+
+def _place_curve_labels(figure, axis, curves, config):
+    """每条曲线只写一次编号（1、2、3…）：从曲线末端向回找不压图例、不压其它曲线、不出边框的位置。"""
+    if not config.get("number_lines"):
+        return []
+    import numpy as np
+    from matplotlib.font_manager import FontProperties
+
+    count = len(curves)
+    if count < 1:
+        return []
+    figure.canvas.draw()
+    renderer = figure.canvas.get_renderer()
+    axes_box = axis.get_window_extent(renderer)
+    legend = axis.get_legend()
+    legend_box = None
+    if legend is not None:
+        ext = legend.get_window_extent(renderer)
+        legend_box = (ext.x0, ext.y0, ext.x1, ext.y1)
+    font_pt = config["legend_font_size"]
+    prop = FontProperties(size=font_pt)
+    dense = _dense_display_points(axis, curves, factor=3)
+    placed = []
+    labels = []
+    for index, (xs, ys) in enumerate(curves):
+        if len(xs) < 2:
+            continue
+        text = str(index + 1)
+        width, height, _ = renderer.get_text_width_height_descent(text, prop, ismath=False)
+        pts = axis.transData.transform(
+            np.column_stack([np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)])
+        )
+        others = [dense[j] for j in range(count) if j != index and j < len(dense)]
+        chosen = None
+        for fraction in (1.0, 0.93, 0.84, 0.72, 0.58, 0.44, 0.30, 0.16):
+            position = min(len(pts) - 1, max(0, int(round(fraction * (len(pts) - 1)))))
+            px, py = float(pts[position][0]), float(pts[position][1])
+            for dx, dy in (
+                (4, 4),
+                (4, -height - 4),
+                (-width - 4, 4),
+                (-width - 4, -height - 4),
+                (4, -height / 2),
+                (-width - 4, -height / 2),
+            ):
+                rect = (px + dx, py + dy, px + dx + width, py + dy + height)
+                if (
+                    rect[0] < axes_box.x0 + 1
+                    or rect[2] > axes_box.x1 - 1
+                    or rect[1] < axes_box.y0 + 1
+                    or rect[3] > axes_box.y1 - 1
+                ):
+                    continue
+                if legend_box is not None and _rects_intersect(rect, legend_box, pad=2.0):
+                    continue
+                if any(_rects_intersect(rect, other, pad=2.5) for other in placed):
+                    continue
+                if _rect_hits_points(rect, others, pad=2.5):
+                    continue
+                chosen = rect
+                break
+            if chosen is not None:
+                break
+        if chosen is None:
+            # 曲线全程被遮挡或重合时只在图例中区分，不再重复标注
+            continue
+        placed.append(chosen)
+        inverse = axis.transData.inverted()
+        x_data, y_data = inverse.transform((chosen[0], chosen[1]))
+        label = axis.text(
+            x_data,
+            y_data,
+            text,
+            fontsize=font_pt,
+            color=_label_color(axis, index, config),
+            ha="left",
+            va="bottom",
+            zorder=8,
+        )
+        label.set_gid(f"curve-label-{index}")
+        labels.append(label)
+    return labels
+
+
+def _resolve_limits(curves, axis_index, config, override):
+    if override is not None:
+        return float(override[0]), float(override[1])
+    values = [value for curve in curves for value in curve[axis_index]]
+    return _nice_limits(min(values), max(values))
+
+
+def lines_figure(
+    results, variable, xlabel, title="", config=None, ylabel=None, xlim=None, ylim=None
+):
     """每个情景一条曲线；颜色与线型同时区分，黑白打印也能分辨。"""
     import matplotlib.pyplot as plt
-    import numpy as np
 
     config = config or load_plot_config()
     count = len(results)
     if count > config["max_lines"]:
         raise ValueError("曲线数超过 max_lines，请分组出图或改用 --plot-style band")
     colors, styles = config["colors"], config["line_styles"]
-    scale = config.get("_scale", 1.0)
-    extra = 0.0
-    if count > 6 and not config.get("_fixed_canvas"):
-        extra = 0.25 * math.ceil(count / 2) * scale
-    figure, axis = plt.subplots(figsize=(config["width_inches"], config["height_inches"] + extra))
+    figure, axis = plt.subplots(figsize=(config["width_inches"], config["height_inches"]))
+    curves = []
     for i, (label, result) in enumerate(results):
         values = result.series[variable]
-        (line,) = axis.plot(
+        axis.plot(
             result.times,
             values,
             color=colors[i % len(colors)],
@@ -408,22 +760,31 @@ def lines_figure(results, variable, xlabel, title="", config=None):
             linewidth=config["line_width"],
             label=label,
         )
-        if config["number_lines"] and len(values) > 1:
-            # Vensim 式编号：只标在真实采样点上，各曲线按间隔的 i/count 错开
-            last = len(values) - 1
-            gap = 0.92 * last / config["marker_repeats"]
-            spots = 0.03 * last + gap * (np.arange(config["marker_repeats"]) + i / count)
-            line.set_marker(f"${i + 1}$")
-            line.set_markersize(config["marker_size"])
-            line.set_markeredgewidth(0.3)
-            line.set_markevery(sorted({int(round(s)) for s in spots}))
-    style_axis(axis, xlabel, _ylabel(results, variable), title, config, results[0][1].times)
-    _legend(axis, count, config)
-    figure.tight_layout()
+        curves.append((result.times, values))
+    times = results[0][1].times
+    y_limits = _resolve_limits(curves, 1, config, ylim)
+    x_limits = (float(xlim[0]), float(xlim[1])) if xlim is not None else (min(times), max(times))
+    style_axis(
+        axis,
+        xlabel,
+        ylabel if ylabel is not None else _ylabel(results, variable),
+        title,
+        config,
+        times,
+        xlim=x_limits,
+        ylim=y_limits,
+    )
+    figure.tight_layout(pad=0.4)
+    _, mode = _place_legend(figure, axis, count, config, curves)
+    if mode == "outside_right":
+        _fit_outside_legend(figure, axis)
+    _place_curve_labels(figure, axis, curves, config)
     return figure
 
 
-def band_figure(results, variable, xlabel, title="", config=None):
+def band_figure(
+    results, variable, xlabel, title="", config=None, ylabel=None, xlim=None, ylim=None
+):
     """蒙特卡洛样本的 5–95% 与 25–75% 分位带加中位数线。"""
     import matplotlib.pyplot as plt
     import numpy as np
@@ -443,23 +804,42 @@ def band_figure(results, variable, xlabel, title="", config=None):
         times, q25, q75, color=color, alpha=config["band_inner_alpha"], lw=0, label="25–75%"
     )
     axis.plot(times, q50, color=color, linewidth=config["line_width"], label="Median")
-    style_axis(axis, xlabel, _ylabel(results, variable), title, config, times)
-    axis.legend(loc="best", frameon=False, fontsize=config["legend_font_size"])
-    figure.tight_layout()
+    curves = [(times, q95), (times, q50), (times, q05)]
+    y_lo = min(ylim[0] if ylim else float(q05.min()), float(q05.min()))
+    y_hi = max(ylim[1] if ylim else float(q95.max()), float(q95.max()))
+    y_limits = (
+        (y_lo, y_hi) if ylim is not None else _nice_limits(float(q05.min()), float(q95.max()))
+    )
+    x_limits = (float(xlim[0]), float(xlim[1])) if xlim is not None else (min(times), max(times))
+    style_axis(
+        axis,
+        xlabel,
+        ylabel if ylabel is not None else _ylabel(results, variable),
+        title,
+        config,
+        times,
+        xlim=x_limits,
+        ylim=y_limits,
+    )
+    figure.tight_layout(pad=0.4)
+    _, mode = _place_legend(figure, axis, 3, config, curves)
+    if mode == "outside_right":
+        _fit_outside_legend(figure, axis)
     return figure
 
 
-def _number_positions(length, count, index, repeats):
-    import numpy as np
-
-    last = length - 1
-    gap = 0.92 * last / repeats
-    spots = 0.03 * last + gap * (np.arange(repeats) + index / count)
-    return sorted({int(round(s)) for s in spots})
-
-
-def phase_figure(results, variable, x_variable, xlabel, title="", config=None):
-    """相位图（x–y 图）：横轴是另一个变量，每条曲线是一个情景的相轨迹。"""
+def phase_figure(
+    results,
+    variable,
+    x_variable,
+    xlabel,
+    title="",
+    config=None,
+    ylabel=None,
+    xlim=None,
+    ylim=None,
+):
+    """相位图（x–y 图）：两轴等比例，标出起点（空心圆）与少量方向箭头。"""
     import matplotlib.pyplot as plt
 
     config = config or load_plot_config()
@@ -467,31 +847,131 @@ def phase_figure(results, variable, x_variable, xlabel, title="", config=None):
     if count > config["max_lines"]:
         raise ValueError("曲线数超过 max_lines，请分组出图或改用 --plot-style band")
     colors, styles = config["colors"], config["line_styles"]
-    figure, axis = plt.subplots(figsize=(config["width_inches"], config["height_inches"]))
+    figure_width, figure_height = config["width_inches"], config["height_inches"]
+    if not config.get("_fixed_canvas"):
+        raw_x = [v for _, result in results for v in result.series[x_variable]]
+        raw_y = [v for _, result in results for v in result.series[variable]]
+        x_span = max(raw_x) - min(raw_x)
+        y_span = max(raw_y) - min(raw_y)
+        if x_span > 0 and y_span > 0:
+            # 默认画布按数据长宽比收紧，避免等比例相位图在宽画布上留出大片空
+            figure_width = min(
+                max(config["width_inches"] * 0.55, figure_height * x_span / y_span),
+                config["width_inches"] * 1.6,
+            )
+    figure, axis = plt.subplots(figsize=(figure_width, figure_height))
+    curves = []
     for i, (label, result) in enumerate(results):
         xs, ys = result.series[x_variable], result.series[variable]
-        (line,) = axis.plot(
+        color = colors[i % len(colors)]
+        axis.plot(
             xs,
             ys,
-            color=colors[i % len(colors)],
+            color=color,
             linestyle=styles[i % len(styles)],
             linewidth=config["line_width"],
             label=label,
         )
-        if config["number_lines"] and len(ys) > 1:
-            line.set_marker(f"${i + 1}$")
-            line.set_markersize(config["marker_size"])
-            line.set_markeredgewidth(0.3)
-            line.set_markevery(_number_positions(len(ys), count, i, config["marker_repeats"]))
-    style_axis(axis, xlabel, _ylabel(results, variable), title, config, None)
-    _legend(axis, count, config)
-    figure.tight_layout()
+        curves.append((xs, ys))
+        axis.plot(
+            [xs[0]],
+            [ys[0]],
+            marker="o",
+            markersize=config["marker_size"] * 0.8,
+            markerfacecolor="white",
+            markeredgecolor=color,
+            markeredgewidth=max(0.8, 0.9 * config.get("_scale", 1.0)),
+            linestyle="none",
+            label="_nolegend_",
+            zorder=5,
+        )
+        arrow_count = config.get("phase_arrows", 2)
+        if arrow_count and len(xs) >= 4:
+            fractions = [0.3, 0.65, 0.48, 0.82][:arrow_count]
+            spots = sorted(
+                {max(1, min(len(xs) - 2, int(round(f * (len(xs) - 1))))) for f in fractions}
+            )
+            for spot in spots:
+                axis.annotate(
+                    "",
+                    xy=(xs[spot + 1], ys[spot + 1]),
+                    xytext=(xs[spot - 1], ys[spot - 1]),
+                    arrowprops={
+                        "arrowstyle": "-|>,head_length=0.45,head_width=0.2",
+                        "color": color,
+                        "lw": config["line_width"],
+                        "shrinkA": 0,
+                        "shrinkB": 0,
+                    },
+                    zorder=4,
+                )
+    x_limits = _resolve_limits(curves, 0, config, xlim)
+    y_limits = _resolve_limits(curves, 1, config, ylim)
+    style_axis(
+        axis,
+        xlabel,
+        ylabel if ylabel is not None else _ylabel(results, variable),
+        title,
+        config,
+        None,
+        xlim=x_limits,
+        ylim=y_limits,
+    )
+    figure.tight_layout(pad=0.4)
+    _, mode = _place_legend(figure, axis, count, config, curves)
+    if mode == "outside_right":
+        _fit_outside_legend(figure, axis)
+    _equalize_phase_axis(axis, figure, x_fixed=xlim is not None, y_fixed=ylim is not None)
+    axis.set_aspect("equal", adjustable="box")
     return figure
 
 
-def grid_figure(results, variables, xlabel, title="", config=None):
-    """小多图：每个变量一个小图，共用横轴，最多 2 列。“"""
+def _equalize_phase_axis(axis, figure, x_fixed=False, y_fixed=False):
+    """让相位图两轴单位长度相同：按坐标区实际宽高比扩大较窄方向的范围（只扩大、不缩小）。
+
+    两个方向都被 --xlim/--ylim 固定时不动范围，交给等比例坐标框自动缩短边。
+    """
+    if x_fixed and y_fixed:
+        return
+    position = axis.get_position()
+    width_in, height_in = figure.get_size_inches()
+    box_w = position.width * width_in
+    box_h = position.height * height_in
+    if box_w <= 0 or box_h <= 0:
+        return
+    x0, x1 = axis.get_xlim()
+    y0, y1 = axis.get_ylim()
+    scale_x = (x1 - x0) / box_w
+    scale_y = (y1 - y0) / box_h
+    if not x_fixed and not y_fixed:
+        step = max(scale_x, scale_y)
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        half_x, half_y = step * box_w / 2, step * box_h / 2
+        axis.set_xlim(cx - half_x, cx + half_x)
+        axis.set_ylim(cy - half_y, cy + half_y)
+    elif not y_fixed:
+        half_y = scale_x * box_h / 2
+        cy = (y0 + y1) / 2
+        axis.set_ylim(cy - half_y, cy + half_y)
+    else:
+        half_x = scale_y * box_w / 2
+        cx = (x0 + x1) / 2
+        axis.set_xlim(cx - half_x, cx + half_x)
+
+
+def grid_figure(
+    results,
+    variables,
+    xlabel,
+    title="",
+    config=None,
+    ylabel=None,
+    xlim=None,
+    panel_labels=None,
+):
+    """小多图：每个变量一个子图、最多 2 列，共用横轴；奇数个变量时最后一个子图横跨两列。"""
     import matplotlib.pyplot as plt
+    from matplotlib.gridspec import GridSpec
 
     config = config or load_plot_config()
     count = len(results)
@@ -506,13 +986,27 @@ def grid_figure(results, variables, xlabel, title="", config=None):
         figure_width, figure_height = base_width, base_height
     else:
         figure_width = base_width
-        figure_height = base_height * (nrows if nrows == 1 else 0.95 * nrows)
-    figure, axes = plt.subplots(nrows, ncols, figsize=(figure_width, figure_height), squeeze=False)
+        figure_height = base_height * (1.0 if nrows == 1 else 0.95 * nrows)
+    figure = plt.figure(figsize=(figure_width, figure_height))
+    grid = GridSpec(nrows, ncols, figure=figure)
+    axes_list = []
+    for index in range(len(variables)):
+        row, column = divmod(index, ncols)
+        if index == len(variables) - 1 and nrows > 1 and ncols == 2 and len(variables) % 2 == 1:
+            axis = figure.add_subplot(grid[row, :])
+        else:
+            axis = figure.add_subplot(grid[row, column])
+        axes_list.append(axis)
     colors, styles = config["colors"], config["line_styles"]
+    times = results[0][1].times
+    x_limits = (float(xlim[0]), float(xlim[1])) if xlim is not None else (min(times), max(times))
+    panels = []
+    use_panels = config["panel_labels"] if panel_labels is None else bool(panel_labels)
     for index, variable in enumerate(variables):
-        axis = axes[index // ncols][index % ncols]
+        axis = axes_list[index]
+        curves = []
         for i, (label, result) in enumerate(results):
-            (line,) = axis.plot(
+            axis.plot(
                 result.times,
                 result.series[variable],
                 color=colors[i % len(colors)],
@@ -520,38 +1014,54 @@ def grid_figure(results, variables, xlabel, title="", config=None):
                 linewidth=config["line_width"],
                 label=label,
             )
-            if config["number_lines"] and len(result.times) > 1:
-                line.set_marker(f"${i + 1}$")
-                line.set_markersize(config["marker_size"])
-                line.set_markeredgewidth(0.3)
-                line.set_markevery(
-                    _number_positions(len(result.times), count, i, config["marker_repeats"])
-                )
-        style_axis(axis, xlabel, _ylabel(results, variable), "", config, results[0][1].times)
-    for index in range(len(variables), nrows * ncols):
-        axes[index // ncols][index % ncols].set_visible(False)
+            curves.append((result.times, result.series[variable]))
+        y_limits = _resolve_limits(curves, 1, config, None)
+        panel_label = f"({chr(ord('a') + index)})" if use_panels else None
+        y_label = ylabel if ylabel is not None else _ylabel(results, variable)
+        bottom_row = index >= len(variables) - ncols
+        style_axis(
+            axis,
+            xlabel if bottom_row else "",
+            y_label,
+            "",
+            config,
+            times,
+            xlim=x_limits,
+            ylim=y_limits,
+            panel_label=panel_label,
+        )
+        panels.append((axis, curves))
+    top = 0.95 if title else 1.0
+    figure.tight_layout(pad=0.4, rect=(0, 0, 1, top))
+    if title:
+        figure.suptitle(title, fontsize=config["font_size"] + 1)
     if count >= 2:
-        handles, labels = axes[0][0].get_legend_handles_labels()
-        figure.legend(
+        handles, labels = axes_list[0].get_legend_handles_labels()
+        legend = figure.legend(
             handles,
             labels,
             loc="lower center",
+            bbox_to_anchor=(0.5, 0.005),
             ncol=min(count, 4),
             frameon=False,
             fontsize=config["legend_font_size"],
             handlelength=2.8,
         )
-        figure.tight_layout(rect=(0, 0.06, 1, 0.97 if title else 1))
-    else:
-        figure.tight_layout(rect=(0, 0, 1, 0.97 if title else 1))
-    if title:
-        figure.suptitle(title, fontsize=config["font_size"] + 1)
+        band = 0.0
+        for _ in range(4):
+            figure.canvas.draw()
+            renderer = figure.canvas.get_renderer()
+            legend_box = legend.get_window_extent(renderer)
+            lowest = min(axis.get_tightbbox(renderer).y0 for axis, _ in panels)
+            if lowest >= legend_box.y1 + 6:
+                break
+            band += (legend_box.y1 + 8 - lowest) / figure.bbox.height + 0.008
+            if band > 0.35:
+                break
+            figure.tight_layout(pad=0.4, rect=(0, band, 1, top))
+    for axis, curves in panels:
+        _place_curve_labels(figure, axis, curves, config)
     return figure
-
-
-# ---------------------------------------------------------------------------
-# 导出
-# ---------------------------------------------------------------------------
 
 
 def _render_config(config, dpi, pixel_size):
@@ -587,14 +1097,27 @@ def export_figures(
     theme="default",
     size=None,
     x_variable=None,
+    xlabel=None,
+    ylabel=None,
+    xlim=None,
+    ylim=None,
+    palette=None,
+    panel_labels=None,
 ):
     if isinstance(dpi, bool) or not isinstance(dpi, int) or not 72 <= dpi <= 1200:
         raise ValueError("DPI 必须为 72 到 1200 的整数")
     if style not in PLOT_STYLES:
         raise ValueError("plot-style 只能是 auto、lines、band、phase 或 grid")
     pixel_size = parse_size(size)
+    xlim = parse_limits(xlim)
+    ylim = parse_limits(ylim)
+    for label, value in (("--xlabel", xlabel), ("--ylabel", ylabel), ("title", title)):
+        if value is not None and (not isinstance(value, str) or len(value) > 120):
+            raise ValueError(f"{label} 必须是 120 字以内的字符串")
     validate_results(results, variables)
-    config = load_plot_config(plot_config, theme)
+    config = load_plot_config(plot_config, theme, palette)
+    if panel_labels is not None:
+        config["panel_labels"] = bool(panel_labels)
     if style == "auto":
         style = "lines"
         if len(results) > config["max_lines"]:
@@ -632,11 +1155,17 @@ def export_figures(
     if len(units) != 1:
         raise ValueError("各情景的时间单位不同，不能画在同一张图上")
     unit = next(iter(units))
-    xlabel = f"Time ({unit})" if unit else "Time"
+    default_xlabel = f"Time ({unit})" if unit else "Time"
     phase_xlabel = _ylabel(results, x_variable) if style == "phase" else ""
+    resolved_xlabel = (
+        xlabel
+        if xlabel is not None
+        else (config.get("x_label") or (phase_xlabel if style == "phase" else default_xlabel))
+    )
     report = {
         "style": style,
         "theme": theme,
+        "palette": config.get("palette", theme),
         "dpi": dpi,
         "size": {
             "requested": str(size) if size is not None else None,
@@ -645,9 +1174,12 @@ def export_figures(
             "scale": round(scale, 4),
         },
         "title": title,
+        "labels": {"x": resolved_xlabel, "y": ylabel, "title": title},
+        "limits": {"xlim": list(xlim) if xlim else None, "ylim": list(ylim) if ylim else None},
         "time_unit": unit,
         "figures": [],
         "plot_config": config,
+        "effective_font_points": effective_font_points(render),
         "runs": [{"name": label, **getattr(result, "metadata", {})} for label, result in results],
     }
     if style == "phase":
@@ -657,22 +1189,36 @@ def export_figures(
         for _, result in results
         for name in ([*variables, x_variable] if style == "phase" else variables)
     )
-    fonts = font_settings(
+    ylabels_text = "".join(
+        ylabel if ylabel is not None else _ylabel(results, name) for name in variables
+    )
+    corpus = (
         "".join(variables)
         + "".join(label for label, _ in results)
         + title
-        + xlabel
+        + resolved_xlabel
         + phase_xlabel
+        + ylabels_text
         + units_text
-        + "0123456789−–%",
-        render,
+        + "0123456789−–%(), abcdef"
+        + ("Medians" if style == "band" else "")
     )
+    fonts = font_settings(corpus, render)
     report["resolved_font_families"] = fonts["font.family"]
     # 全部渲染成功后再写文件，中途出错不会留下半套图片
     rendered = []
     with plt.rc_context(fonts):
         if style == "grid":
-            figure = grid_figure(results, variables, xlabel, title, render)
+            figure = grid_figure(
+                results,
+                variables,
+                resolved_xlabel,
+                title,
+                render,
+                ylabel=ylabel,
+                xlim=xlim,
+                panel_labels=panel_labels,
+            )
             try:
                 for _, path in paths:
                     content = _save_figure_stream(figure, path, dpi)
@@ -689,12 +1235,38 @@ def export_figures(
         else:
             for variable in variables:
                 if style == "lines":
-                    figure = lines_figure(results, variable, xlabel, title, render)
+                    figure = lines_figure(
+                        results,
+                        variable,
+                        resolved_xlabel,
+                        title,
+                        render,
+                        ylabel=ylabel,
+                        xlim=xlim,
+                        ylim=ylim,
+                    )
                 elif style == "band":
-                    figure = band_figure(results, variable, xlabel, title, render)
+                    figure = band_figure(
+                        results,
+                        variable,
+                        resolved_xlabel,
+                        title,
+                        render,
+                        ylabel=ylabel,
+                        xlim=xlim,
+                        ylim=ylim,
+                    )
                 else:
                     figure = phase_figure(
-                        results, variable, x_variable, phase_xlabel, title, render
+                        results,
+                        variable,
+                        x_variable,
+                        resolved_xlabel,
+                        title,
+                        render,
+                        ylabel=ylabel,
+                        xlim=xlim,
+                        ylim=ylim,
                     )
                 try:
                     for _, path in (item for item in paths if item[0] == variable):
@@ -870,6 +1442,7 @@ def main(argv=None):
     parser.add_argument(
         "--encoding", default="utf-8-sig", help="默认 UTF-8/BOM；旧中文 CSV 可用 gb18030"
     )
+    parser.add_argument("--title", default="")
     plot_options(parser, style=True)
     args = parser.parse_args(argv)
     x_var = args.x_var
@@ -892,11 +1465,18 @@ def main(argv=None):
         args.dpi,
         args.formats,
         args.plot_style,
+        title=args.title,
         inputs=[args.csv],
         plot_config=args.plot_config,
         theme=args.theme,
         size=args.size,
         x_variable=x_var,
+        xlabel=args.xlabel,
+        ylabel=args.ylabel,
+        xlim=args.xlim,
+        ylim=args.ylim,
+        palette=args.palette,
+        panel_labels=args.panel_labels,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0

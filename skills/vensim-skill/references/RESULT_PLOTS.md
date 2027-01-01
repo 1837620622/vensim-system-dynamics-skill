@@ -11,25 +11,44 @@
 | 尺寸 | 6.3 × 3.8 英寸（约 16 cm 宽，适合单栏论文） |
 | 坐标框 | 白底、四边黑色细框，刻度朝内，无网格 |
 | 标题 | 无。图题和图号写在正文或题注里，只有明确要求时才用 `--title` |
-| 曲线 | 每个情景一条线，Vensim 式数字编号（1、2、3 …）标在真实采样点上并错开位置，颜色和线型（实线、虚线、点划线、点线）同时区分 |
-| 配色 | Vensim 默认序列色 `#0000FF #FF0000 #008000 #808080 #C000C0 #000000` |
-| 图例 | 不超过 6 条曲线时放在图内空白处，更多时放在图下两列；单条曲线不加图例 |
-| 坐标轴 | 横轴 `Time (单位)`，单位取自模型，`x_label` 可改成“时间（年）”之类；纵轴是变量名，有单位时写成 `变量 (单位)`；时间为整数（年份）时只用整数刻度，纵轴不用偏移量和科学计数 |
-| 字体 | 西文 Times New Roman，中文宋体（Windows 的 SimSun，macOS 的 Songti SC，Linux 的 Noto CJK，找不到时自动选已装字体中覆盖汉字的那个）；逐字检查字形，缺字时报错 |
+| 曲线 | 每个情景一条线，颜色和线型（实线、虚线、点划线、点线）同时区分；需要编号时（`default`、`plain`）每条曲线**只标一次**编号（1、2、3 …），从曲线末端向回找不压图例、不压其它曲线、不出坐标区的位置，多条线重合时错开，放不下就只用图例区分 |
+| 配色 | 默认色盲安全配色（Okabe–Ito）：`#0072B2 #D55E00 #009E73 #CC79A7 #E69F00 #56B4E9 #000000 #999999`；`plain` 全黑；`--palette` 可换成 `okabe-ito` 或自己的 JSON 颜色列表，同一次运行/目标流程的图共用同一套配色与情景顺序 |
+| 图例 | 不超过 6 条曲线时自动选坐标区内不与任何曲线相交的空白角落（右上/左上/右下/左下/上中/下中/右中/左中依次尝试）；都放不下时移到坐标区右侧并把坐标区收紧保证图例在画布内；超过 6 条放图下两列；单条曲线不加图例 |
+| 坐标轴 | 横轴 `Time (单位)`，单位取自模型，`x_label` 或 `--xlabel` 可改；纵轴 `变量 (单位)`，`--ylabel` 可改；`--xlim/--ylim` 指定显示范围。默认横轴正好是模型全程，不截断也不外扩；纵轴按数据范围取整（刻度落在整步长上），总留白不超过数据跨度的 40%；时间为整数（年份）时只用整数刻度，纵轴不用偏移量和科学计数 |
+| 字体 | 西文 Times New Roman，中文宋体（Windows 的 SimSun，macOS 的 Songti SC，Linux 的 Noto CJK，找不到时自动选已装字体中覆盖汉字的那个）；逐字检查字形（包括 `--xlabel/--ylabel/--title` 的文字），缺字时报错。默认正文 12 pt、图例/曲线编号 11 pt、刻度 0.9 倍：画布缩到单栏 3.5 in（1/4 页宽）时最小有效字号约 6.0 pt |
+| 布局 | `tight_layout` 填满画布：默认输出（不写 `--size`）下，非背景像素包围盒占画布宽 ≥ 90%、高 ≥ 85%、面积 ≥ 75%（小多图 ≥ 78%，相位图 ≥ 75%）；轴标题、刻度、图例、面板编号均不越出画布 |
 | 输出 | PNG 默认 300 dpi（`--dpi` 可改为 600），可加 `--formats png,pdf,svg` 同时导出矢量版；`--size 1080p\|2k\|4k\|宽x高` 指定像素尺寸（例如 `--size 4k` = 3840×2160） |
-| 像素尺寸与缩放 | `--size` 指定像素后画布 = 像素 ÷ dpi；字号、线宽、标记、刻度随画布宽度相对默认 6.3 in 等比缩放（4K@300dpi 约 2.03 倍），默认尺寸输出与 2.7.x 相同 |
+| 像素尺寸与缩放 | `--size` 指定像素后画布 = 像素 ÷ dpi；字号、线宽、标记、刻度随画布宽度相对默认 6.3 in 等比缩放（4K@300dpi 约 2.03 倍），默认尺寸（1890×1140）保持不变 |
 
-不要编号时设 `number_lines: false`；要 2.4 以前的色觉友好配色，把 `colors` 写成 `["#0072B2", "#D55E00", "#009E73", "#E69F00", "#CC79A7", "#56B4E9"]`。曲线超过 8 条时，命名情景请分组出图；蒙特卡洛样本会自动改画 5–95% 和 25–75% 分位带加中位线。分位带描述的是抽样分布，不是置信区间。
+不要编号时设 `number_lines: false`（`report` 预设即如此）。曲线超过 8 条时，命名情景请分组出图；蒙特卡洛样本会自动改画 5–95% 和 25–75% 分位带加中位线。分位带描述的是抽样分布，不是置信区间。
 
 ## 风格预设（`--style`）
 
 | 预设 | 用途 | 主要差异 |
 | --- | --- | --- |
-| `default`（默认） | Vensim DSS 风格，与 2.7.x 输出一致 | 白底细框、刻度朝内、无网格、Vensim 序列色 + 数字编号 |
+| `default`（默认） | Vensim DSS 观感 | 白底细框、刻度朝内、无网格、Okabe–Ito 色盲安全配色 + 单次数字编号 |
 | `plain` | 黑白印刷稿 | 曲线全黑，靠线型（实线/虚线/点划线/点线）与编号区分 |
-| `report` | 期刊/报告插图 | Okabe–Ito 色盲安全配色、线宽 1.6、停用数字编号（`number_lines: false`）、图例字号 9.5 |
+| `report` | 期刊/报告插图（推荐） | Okabe–Ito 色盲安全配色、线宽 1.6、停用数字编号（`number_lines: false`）、图例字号 11 pt |
 
-`--plot-config` 的字段会叠加在预设之上（用户显式写在 JSON 里的值优先）。
+`--plot-config` 的字段会叠加在预设之上（用户显式写在 JSON 里的值优先）；`--palette okabe-ito|颜色.json` 再覆盖颜色。
+
+## 视角：坐标范围与相位图
+
+- `--xlim 下限,上限`、`--ylim 下限,上限`（也接受 `下限..上限`）指定显示范围，适用于折线、分位带、相位图和小多图（小多图只接受 `--xlim`）。默认范围见上表“坐标轴”。
+- 相位图（`--plot-style phase --x-var X`）：两轴**等比例**（同一个数据单位在横纵轴上长度相同，`aspect=1`）；每条曲线起点画空心圆，沿轨迹加少量方向箭头（默认 2 个，`phase_arrows` 可设 0–4）；未指定 `--xlim/--ylim` 时，默认画布按数据长宽比收紧，较窄方向按坐标区宽高比补足范围使坐标区铺满画布（只扩大、不缩小，刻度仍为整步长）；同时指定上下限时严格按给定范围，坐标框自动缩边保持等比例。
+- 小多图（`--plot-style grid`）：每个变量一个子图、最多 2 列；奇数个变量时最后一个子图横跨两列，没有半个空格；各子图共用横轴范围、纵轴各自按数据取整；`--panel-labels` 给每个子图加 `(a)(b)(c)` 面板编号；图例放图下方居中，坐标区自动上移避让。
+
+## 出图质量验收标准（测试 `tests/test_plot_quality.py` 逐条断言）
+
+| 项目 | 要求 | 依据 |
+| --- | --- | --- |
+| 留白 | 单幅结果图/相位图：非背景像素包围盒 ≥ 画布宽 90%、高 85%、面积 75%；小多图：90% / 85% / 78%；结构图定尺寸 4K/1080p 保持真实长宽比、面积 ≥ 55%，默认按内容收紧 | 期刊图版要求图形铺满版心、削去多余白边；阈值为本仓库实测值（当前样张折线/小多图面积约 0.91–0.94，相位图约 0.90） |
+| 图例与标签 | 图例包围盒与任一曲线（加密采样点）不相交；每条曲线编号 ≤ 1 个；编号框互不相交、不出坐标区、不压图例；所有文字不越出画布 | Rougier 等（2014）*Ten Simple Rules for Better Figures*（PLOS Comput Biol 10(9):e1003833）；Rahmandad & Sterman（2012） |
+| 比例与范围 | 横轴 = 数据全程；纵轴覆盖全部数据、两端取整、总留白 ≤ 数据跨度的 40%；刻度为整步长；相位图两轴等比例；小多图各子图横轴一致 | Rougier 等（2014）；Rahmandad & Sterman（2012） |
+| 配色 | `default`/`report` 使用 Okabe–Ito 色盲安全配色；`plain` 全黑 + 线型 + 编号；同一次实验或目标流程内配色与情景顺序一致 | Okabe & Ito（2008）*Color Universal Design*；Nature/PLOS 图件指南 |
+| 字号 | 画布缩到单栏 3.5 in（1/4 页宽）时最小有效字号 ≥ 6.0 pt（默认正文 12 pt、刻度 10.8 pt、图例 11 pt） | 期刊图件指南常见下限 5–7 pt（PLOS、Nature）；脚本 `effective_font_points()` 计算并写入清单 |
+| 视角 | 相位图等比例、起点空心圆、受控方向箭头（≤ 4/曲线）；结构图按视图 `--view` 或 `--view all` 一览导出；流向按 [APPEARANCE.md](APPEARANCE.md) 左→右为主 | 本仓库规范；Vensim 视图约定 |
+| 出版输出 | PNG ≥ 300 dpi（含 4K 预设），可同时导出 SVG/PDF 矢量；清单记录 `labels`、`limits`、`palette`、`effective_font_points` | 期刊图件指南（矢量 + 300–600 dpi 位图） |
 
 ## 绘图类型（`--plot-style`）
 
@@ -38,10 +57,10 @@
 | `auto`（默认） | 情景数不超过 `max_lines` 时画折线；超过且为蒙特卡洛抽样时自动画分位带 |
 | `lines` | 每个情景一条折线 |
 | `band` | 5–95% / 25–75% 分位带 + 中位线（要求同一时间网格） |
-| `phase` | 相位图：`--x-var X` 为横轴，`--var` 为纵轴，每个情景一条相轨迹；`--x-var` 不能同时出现在 `--var` 里 |
-| `grid` | 小多图：每个变量一个子图（最多 2 列、最多 6 个变量），共用横轴与图例；多变量时输出一张图，清单的 `figures[0].variables` 列出全部变量 |
+| `phase` | 相位图：`--x-var X` 为横轴，`--var` 为纵轴，每个情景一条相轨迹；两轴等比例，标起点与方向箭头；`--x-var` 不能同时出现在 `--var` 里 |
+| `grid` | 小多图：每个变量一个子图（最多 2 列、最多 6 个变量），共用横轴与底部图例，奇数个变量时末图横跨两列，`--panel-labels` 加面板编号；多变量时输出一张图，清单的 `figures[0].variables` 列出全部变量 |
 
-`graph`、`compare`、`plot-data`、`simulate --plot`、`experiment --plot` 都支持 `--size`、`--style`、`--dpi`、`--formats`、`--plot-config`；`graph`、`compare`、`plot-data`、`experiment` 还支持 `--plot-style`（含 `phase`/`grid`）与 `--x-var`。
+`graph`、`compare`、`plot-data`、`simulate --plot`、`experiment --plot` 都支持 `--size`、`--style`、`--dpi`、`--formats`、`--plot-config`、`--xlabel`、`--ylabel`、`--xlim`、`--ylim`、`--palette`、`--title`（`plot-data` 另有 `--title`）；`graph`、`compare`、`plot-data`、`experiment` 还支持 `--plot-style`（含 `phase`/`grid`）、`--x-var` 与 `--panel-labels`。
 
 ## 命令
 
@@ -51,11 +70,13 @@
 ./skill.sh compare base.mdl --scenario policy.mdl --var 库存 --output figures/compare.png
 ./skill.sh experiment model.mdl --spec perturb.json --output-dir results/perturb --plot figures/perturb.png
 ./skill.sh plot-data results/perturb/series.csv --var 库存 --time-unit Month --output figures/perturb.pdf
-./skill.sh plot-data results/perturb/series.csv --var 存量 --var 流量 --x-var 存量 --plot-style phase --output figures/phase.png
-./skill.sh plot-data results/perturb/series.csv --var 库存 --var 流量 --plot-style grid --size 1080p --output figures/grid.png
+./skill.sh plot-data results/perturb/series.csv --var 库存 --x-var 补货 --plot-style phase --style report --output figures/phase.png
+./skill.sh plot-data results/perturb/series.csv --var 库存 --var 补货 --plot-style grid --panel-labels --size 1080p --style report --output figures/grid.png
+./skill.sh graph model.mdl --var 库存 --output figures/stock_zh.png --xlabel "时间（月）" --ylabel "库存（件）" --xlim 0,40 --ylim 90,210
+./skill.sh graph model.mdl --var 库存 --output figures/stock_palette.png --palette okabe-ito --title "政策对比"
 ```
 
-多个 `--var` 时每个变量单独出一张图（`stock_01.png`、`stock_02.png`），对应关系写在同名 `.plot.json` 里，清单还记录每个文件的 SHA-256、使用的字体、全部运行参数、像素尺寸（`size.width_px/height_px/scale`）；`grid` 小多图例外，输出一张图并在清单里列出变量列表。PDF 和 SVG 去掉了生成时间，同一份数据重复导出得到相同文件。
+多个 `--var` 时每个变量单独出一张图（`stock_01.png`、`stock_02.png`），对应关系写在同名 `.plot.json` 里，清单还记录每个文件的 SHA-256、使用的字体、全部运行参数、像素尺寸（`size.width_px/height_px/scale`）、`labels`（x/y/title）、`limits`（xlim/ylim）、`palette`、`effective_font_points`；`grid` 小多图例外，输出一张图并在清单里列出变量列表。PDF 和 SVG 去掉了生成时间，同一份数据重复导出得到相同文件。
 
 ## 单因素敏感性示例
 
@@ -72,7 +93,7 @@
 
 ## 调整样式
 
-把 [plot_config.json](../assets/templates/plot_config.json) 里需要改的字段写进自己的 JSON，用 `--plot-config` 传入。可调：`width_inches`、`height_inches`、`font_family`、`font_size`、`legend_font_size`、`line_width`、`line_styles`、`colors`、`max_lines`、`number_lines`、`marker_size`、`marker_repeats`、`show_grid`、`grid_color`、`border_color`、`x_label`、`integer_time_ticks`、分位带透明度。未知字段和越界数值会报错。风格与类型的规范依据见 [NOTATION.md](NOTATION.md) 第四节。
+把 [plot_config.json](../assets/templates/plot_config.json) 里需要改的字段写进自己的 JSON，用 `--plot-config` 传入。可调：`width_inches`、`height_inches`、`font_family`、`font_size`、`legend_font_size`、`line_width`、`line_styles`、`colors`、`max_lines`、`number_lines`、`marker_size`、`marker_repeats`、`show_grid`、`grid_color`、`border_color`、`x_label`、`integer_time_ticks`、`panel_labels`、`phase_arrows`、分位带透明度。未知字段和越界数值会报错。风格、阈值与类型的规范依据见 [NOTATION.md](NOTATION.md) 第四、五节。
 
 期刊有明确的图件要求时以期刊为准，例如 Nature 要求矢量线稿和统一字体。
 

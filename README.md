@@ -81,17 +81,24 @@ Duggan 教材的 Student Flows 模型。原图有文字重叠、连线交叉和�
 
 默认无标题、细边框、刻度朝内、无网格，曲线用颜色和线型同时区分，黑白打印也分得清；样本多时改画 5–95% 和 25–75% 分位带。样式参照 Rahmandad 与 Sterman（2012）的报告规范；符号与布局依据见 [NOTATION.md](skills/vensim-skill/references/NOTATION.md)。
 
-输出尺寸与风格可选（`--size`、`--style`，均由仓库自带示例模型实际渲染）：
+输出尺寸、风格与坐标范围可选（`--size`、`--style`、`--xlabel/--ylabel`、`--xlim/--ylim`、`--palette`、`--panel-labels`，均由仓库自带示例模型实际渲染）：
 
 | `--style default`（1080p） | `--style plain`（1080p） | `--style report`（1080p） |
 | --- | --- | --- |
 | ![default](docs/assets/style_default.png) | ![plain](docs/assets/style_plain.png) | ![report](docs/assets/style_report.png) |
 
-4K（`--size 4k`，3840×2160，`--style report`）：[docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png)；另有 `--plot-style phase`（相位图）与 `grid`（小多图）。
+默认与 report 都用 Okabe–Ito 色盲安全配色；`plain` 全黑，每条曲线只标一次编号（1、2、3，末端或分离处，避让图例、其它曲线与边框）；图例自动选坐标区内不与曲线相交的空白角落，放不下时移到坐标区右侧；纵轴按数据范围取整，横轴为模型全程；非背景像素包围盒占画布约 94%（上限与阈值见 [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md#出图质量验收标准测试-tests_test_plot_qualitypy-逐条断言)）。
 
-结构图：`preview` 按 MDL 草图几何渲染 SVG/HTML/PNG，PNG 可出 1080p/2k/4K（下图 `ev_adoption_zh` 为 `preview --size 4k` 实际输出，3840×2160；字宽是估算值，与 Vensim 中的显示略有差别）。
+4K（`--size 4k`，3840×2160，`--style report`）：[docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png)。
 
-![新能源汽车推广 4K 结构图](docs/assets/ev_adoption_zh_4k.png)
+| 相位图（两轴等比例，起点空心圆 + 方向箭头） | 小多图（`--plot-style grid --panel-labels`） |
+| --- | --- |
+| ![相位图](docs/assets/phase_report.png) | ![小多图](docs/assets/grid_report.png) |
+
+结构图：`preview` 按 MDL 草图几何渲染 SVG/HTML/PNG，PNG 可出 1080p/2k/4K，`--view 视图名` 按视图导出，`--view all` 导出全部视图一览；阴影变量写 `<名称>`（无内侧空格）。字宽是估算值，与 Vensim 中的显示略有差别。下图左为 `ev_adoption_zh` 的 `preview --size 4k`（3840×2160），右为 `health_model` 三视图的 `preview --view all --size 2160x3840` 一览。
+
+| ![新能源汽车推广 4K 结构图](docs/assets/ev_adoption_zh_4k.png) | ![health_model 视图一览](docs/assets/health_overview_4k.png) |
+| --- | --- |
 
 ## 安装
 

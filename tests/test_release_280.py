@@ -141,9 +141,10 @@ def test_style_presets_and_theme_validation(tmp_path):
     plain = load_plot_config(theme="plain")
     report = load_plot_config(theme="report")
     assert plain["colors"] == ["#000000"]
-    assert default["colors"][0] == "#0000FF" and default["number_lines"] is True
+    # default 与 report 都用 Okabe–Ito 色盲安全配色；default 保留 Vensim 编号，report 关闭编号
+    assert default["colors"][0] == "#0072B2" and default["number_lines"] is True
     assert report["colors"][0] == "#0072B2" and report["number_lines"] is False
-    assert default["font_size"] == 10.5
+    assert default["font_size"] == 12 and default["legend_font_size"] == 11
     with pytest.raises(ValueError):
         load_plot_config(theme="neon")
     override = tmp_path / "plot.json"
@@ -155,10 +156,10 @@ def test_style_presets_and_theme_validation(tmp_path):
 def test_render_config_scales_typography_with_canvas_width():
     config = load_plot_config()
     base, scale = _render_config(config, 300, None)
-    assert base["font_size"] == pytest.approx(10.5) and scale == pytest.approx(1.0)
+    assert base["font_size"] == pytest.approx(12.0) and scale == pytest.approx(1.0)
     big, scale4k = _render_config(config, 300, (3840, 2160))
     assert scale4k == pytest.approx(3840 / 300 / 6.3, rel=1e-6)
-    assert big["font_size"] == pytest.approx(10.5 * scale4k)
+    assert big["font_size"] == pytest.approx(12.0 * scale4k)
     assert big["line_width"] == pytest.approx(1.3 * scale4k)
     assert big["width_inches"] == pytest.approx(12.8)
     assert big["_fixed_canvas"] is True

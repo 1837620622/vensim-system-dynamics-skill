@@ -85,12 +85,18 @@ def wrap_label(text, half_width, font=12):
         else:
             tokens.append(word)
     rows, current = [], ""
-    for token in tokens:
-        cjk = len(token) == 1 and ord(token) >= 0x2E80
-        joined = current + token if (cjk or not current) else current + " " + token
+    no_space = set("<>()[]{}（）【】《》，。、；：！？,.;:!?%")
+    for piece in tokens:
+        cjk = len(piece) == 1 and ord(piece) >= 0x2E80
+        touch = (
+            piece in no_space
+            or (current and current[-1] in no_space)
+            or (piece and piece[0] in no_space)
+        )
+        joined = current + piece if (cjk or not current or touch) else current + " " + piece
         if current and text_width(joined, font) > limit:
             rows.append(current)
-            current = token
+            current = piece
         else:
             current = joined
     rows.append(current)

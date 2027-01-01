@@ -1566,6 +1566,13 @@ def command_simulate(
     x_variable=None,
     export_format="csv",
     long=False,
+    title="",
+    xlabel=None,
+    ylabel=None,
+    xlim=None,
+    ylim=None,
+    palette=None,
+    panel_labels=None,
     **options,
 ) -> int:
     from simulation_runner import run_model
@@ -1641,6 +1648,13 @@ def command_simulate(
             theme=theme,
             size=size,
             x_variable=x_variable,
+            title=title,
+            xlabel=xlabel,
+            ylabel=ylabel,
+            xlim=xlim,
+            ylim=ylim,
+            palette=palette,
+            panel_labels=panel_labels,
         )
     atomic_write(output, content)
     atomic_write(metadata_path, json.dumps(result.metadata, ensure_ascii=False, indent=2).encode())
@@ -1667,6 +1681,12 @@ def command_graph(
     size=None,
     plot_style="auto",
     x_variable=None,
+    xlabel=None,
+    ylabel=None,
+    xlim=None,
+    ylim=None,
+    palette=None,
+    panel_labels=None,
     **options,
 ) -> int:
     from simulation_runner import run_model
@@ -1689,6 +1709,12 @@ def command_graph(
         theme=theme,
         size=size,
         x_variable=x_variable,
+        xlabel=xlabel,
+        ylabel=ylabel,
+        xlim=xlim,
+        ylim=ylim,
+        palette=palette,
+        panel_labels=panel_labels,
     )
     print(f"折线图已导出: {output}")
     return 0
@@ -1708,6 +1734,12 @@ def command_compare(
     size=None,
     plot_style="auto",
     x_variable=None,
+    xlabel=None,
+    ylabel=None,
+    xlim=None,
+    ylim=None,
+    palette=None,
+    panel_labels=None,
     **options,
 ) -> int:
     from experiments import plot_experiment
@@ -1736,6 +1768,12 @@ def command_compare(
         theme=theme,
         size=size,
         x_variable=x_variable,
+        xlabel=xlabel,
+        ylabel=ylabel,
+        xlim=xlim,
+        ylim=ylim,
+        palette=palette,
+        panel_labels=panel_labels,
     )
     print(f"对比图已导出: {output}")
     return 0
@@ -2036,6 +2074,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sim.add_argument("--output", required=True, type=Path)
     p_sim.add_argument("--var", action="append", help="要导出的变量，可多次；不写时导出全部")
     p_sim.add_argument("--plot", type=Path, default=None, help="同时导出折线图")
+    p_sim.add_argument("--title", default="")
     p_sim.add_argument(
         "--format",
         dest="export_format",
@@ -2129,6 +2168,12 @@ def main() -> int:
             "size": args.size,
             "plot_style": args.plot_style,
             "x_variable": args.x_var,
+            "xlabel": args.xlabel,
+            "ylabel": args.ylabel,
+            "xlim": args.xlim,
+            "ylim": args.ylim,
+            "palette": args.palette,
+            "panel_labels": args.panel_labels,
         }
     if args.command == "simulate":
         return command_simulate(
@@ -2139,6 +2184,7 @@ def main() -> int:
             not args.keep_going,
             export_format=args.export_format,
             long=args.long,
+            title=args.title,
             **options,
         )
     if args.command == "graph":

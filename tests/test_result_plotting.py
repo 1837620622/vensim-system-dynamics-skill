@@ -129,19 +129,25 @@ def test_lines_keep_data_and_use_color_plus_line_style():
     assert len(axis.lines) == 5
     for i, line in enumerate(axis.lines):
         assert list(line.get_ydata()) == results[i][1].series["Stock"]
-        assert line.get_marker() == f"${i + 1}$"  # Vensim 式曲线编号是默认样式
+    # 曲线线宽/线型区分，默认使用 Okabe–Ito 色盲安全配色
     assert [line.get_color() for line in axis.lines] == [
-        "#0000FF",
-        "#FF0000",
-        "#008000",
-        "#808080",
-        "#C000C0",
+        "#0072B2",
+        "#D55E00",
+        "#009E73",
+        "#CC79A7",
+        "#E69F00",
     ]
     assert len({line.get_linestyle() for line in axis.lines}) == 4
     legend = axis.get_legend()
     assert [text.get_text() for text in legend.get_texts()] == [label for label, _ in results]
     assert all(spine.get_visible() for spine in axis.spines.values())
     assert axis.get_ylabel() == "Stock"
+    # 曲线编号是每条曲线最多一次的文本标注（gid=curve-label-i），不再是沿线重复的标记
+    labels = [
+        text for text in axis.texts if text.get_gid() and text.get_gid().startswith("curve-label-")
+    ]
+    assert len(labels) <= len(results)
+    assert len({label.get_text() for label in labels}) == len(labels)
     plt.close(fig)
 
 
@@ -195,7 +201,7 @@ def test_quantile_band_uses_sample_quantiles_and_rejects_different_time_grid():
         validate_results(results, ["Stock"])
 
 
-def test_number_lines_option_marks_real_samples():
+def test_number_lines_option_places_at_most_one_label_per_curve():
     pytest.importorskip("matplotlib")
     import matplotlib.pyplot as plt
 
@@ -204,8 +210,12 @@ def test_number_lines_option_marks_real_samples():
     fig = lines_figure(results, "Stock", "Time", config=config)
     axis = fig.axes[0]
     for i, line in enumerate(axis.lines):
-        assert line.get_marker() == f"${i + 1}$"
         assert list(line.get_ydata()) == results[i][1].series["Stock"]
+    labels = [
+        text for text in axis.texts if text.get_gid() and text.get_gid().startswith("curve-label-")
+    ]
+    assert 1 <= len(labels) <= len(results)
+    assert len({label.get_text() for label in labels}) == len(labels)
     assert not any(line.get_visible() for line in [*axis.get_xgridlines(), *axis.get_ygridlines()])
     plt.close(fig)
 
@@ -257,7 +267,7 @@ def test_single_curve_and_quantile_bands_are_colored_by_default():
         plt.close(fig)
 
 
-def test_coincident_curves_keep_data_but_do_not_share_number_positions():
+def test_coincident_curves_keep_data_and_do_not_stack_labels():
     pytest.importorskip("matplotlib")
     import matplotlib.pyplot as plt
 
@@ -268,7 +278,26 @@ def test_coincident_curves_keep_data_but_do_not_share_number_positions():
     fig = lines_figure(
         results, "Stock", "Time", config={**load_plot_config(), "number_lines": True}
     )
-    indices = [index for line in fig.axes[0].lines for index in line.get_markevery()]
-    assert len(indices) == len(set(indices)) and indices
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    labels = [
+        text
+        for text in fig.axes[0].texts
+        if text.get_gid() and text.get_gid().startswith("curve-label-")
+    ]
+    boxes = [tuple(text.get_window_extent(renderer).extents) for text in labels]
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1 :]:
+            assert not (a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3])
+    # 六条曲线完全重合时编号互相错开（每条至多一个，且彼此不重叠）；放不下时退回仅用图例
+    assert len(labels) <= 6
+    axes_box = fig.axes[0].get_window_extent(renderer).extents
+    for box in boxes:
+        assert (
+            box[0] >= axes_box[0]
+            and box[2] <= axes_box[2]
+            and box[1] >= axes_box[1]
+            and box[3] <= axes_box[3]
+        )
     assert all(list(line.get_ydata()) == [1] * 60 for line in fig.axes[0].lines)
     plt.close(fig)

@@ -54,6 +54,16 @@
 
 ## 五、研究报告要交代的内容
 
+## 五、出图验收与报告要求
+
+结果图按期刊图件通用规范与系统动力学报告指南验收（阈值与测试见 [RESULT_PLOTS.md](RESULT_PLOTS.md) 与 `tests/test_plot_quality.py`）：
+
+- **版面**：图形铺满画布（非背景像素包围盒达到约定比例），不留大片空白；图例、面板编号与曲线编号互不相交、不压曲线、不越出画布；多子图铺满网格。依据：Rougier, Droettboom & Bourne (2014) *Ten Simple Rules for Better Figures*, PLOS Computational Biology 10(9):e1003833；PLOS、Nature 图件指南（图形使用版心、避免无关装饰、矢量或 ≥ 300 dpi）。
+- **比例**：横轴为模型全程；纵轴覆盖全部数据并取整刻度，无端无故留白；相位图两轴等比例（相轨迹形状不变形）；小多图共用横轴口径。依据：Rahmandad & Sterman (2012)；Rougier et al. (2014)。
+- **配色**：色盲安全调色板（Okabe–Ito）为默认推荐；黑白打印靠线型与编号区分；同一报告/目标流程内同一情景颜色固定。依据：Okabe, M. & Ito, K. (2008) *Color Universal Design (CUD): How to make figures and presentations that are friendly to colorblind people*（<https://jfly.uni-koeln.de/color/>）；Nature “Colour coding” 指南。
+- **视角**：默认显示模型全程，可用 `--xlim/--ylim` 局部放大；相位图标起点与少量方向箭头；结构图可按 Vensim 视图单独导出（`--view`）或全部视图一览（`--view all`）。
+- **字号与输出**：按单栏宽 3.5 in（1/4 页宽）折算，最小有效字号 ≥ 6.0 pt（PLOS、Nature 指南常见下限 5–7 pt）；PNG ≥ 300 dpi 与 SVG/PDF 矢量并存；轴标题带单位。
+
 按 Rahmandad 与 Sterman (2012) 的 Minimum/Preferred Reporting Requirements：模型方程、全部参数与初值、
 单位、数据来源；仿真算法、步长与步长敏感性；各情景参数设置；蒙特卡洛分布、抽样方法、样本数与种子；
 优化目标函数、搜索空间、算法与实际仿真次数；结构图来自交付的 MDL，结果图可追溯到 CSV 与运行清单。
@@ -65,6 +75,8 @@
 - Sterman, J. D. *Fine-Tuning Your Causal Loop Diagrams*, Part I & II. The Systems Thinker（<https://thesystemsthinker.com/fine-tuning-your-causal-loop-diagrams-part-i/>、<https://thesystemsthinker.com/fine-tuning-your-causal-loop-diagrams-part-ii/>）.
 - Richardson, G. P. (1997). Problems in causal loop diagrams revisited. *System Dynamics Review*, 13(3), 247–252.
 - Rahmandad, H., & Sterman, J. D. (2012). Reporting guidelines for simulation-based research in social sciences. *System Dynamics Review*, 28(4), 396–411.
+- Okabe, M., & Ito, K. (2008). *Color Universal Design (CUD): How to make figures and presentations that are friendly to colorblind people*. <https://jfly.uni-koeln.de/color/>
+- Rougier, N. P., Droettboom, M., & Bourne, P. E. (2014). Ten Simple Rules for Better Figures. *PLOS Computational Biology*, 10(9), e1003833. <https://doi.org/10.1371/journal.pcbi.1003833>
 - Martinez-Moyano, I. J. (2012). Documentation for model transparency. *System Dynamics Review*, 28(2), 199–208.
 - Duggan, J. (2016). *System Dynamics Modeling with R*. Springer.
 - Ventana Systems. Vensim Documentation: Vensim Conventions, Sketch Format, Arrow Class, How Views Work, Graph Tool Keywords, File Format, Keyboard Shortcuts（链接见正文与 [REFERENCES.md](REFERENCES.md)）。

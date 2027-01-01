@@ -174,6 +174,13 @@ def execute_experiment(
     theme="default",
     size=None,
     x_variable=None,
+    title=None,
+    xlabel=None,
+    ylabel=None,
+    xlim=None,
+    ylim=None,
+    palette=None,
+    panel_labels=None,
 ):
     from result_plotting import output_paths
 
@@ -300,6 +307,13 @@ def execute_experiment(
             theme=theme,
             size=size,
             x_variable=x_variable,
+            title=title,
+            xlabel=xlabel,
+            ylabel=ylabel,
+            xlim=xlim,
+            ylim=ylim,
+            palette=palette,
+            panel_labels=panel_labels,
         )
         if plot
         else None
@@ -384,6 +398,7 @@ def main(argv=None):
     experiment.add_argument("--output-dir", type=Path, required=True)
     experiment.add_argument("--backend", choices=["builtin", "pysd"], default="builtin")
     experiment.add_argument("--plot", type=Path)
+    experiment.add_argument("--title", default=None)
     from result_plotting import plot_options
 
     plot_options(experiment, style=True)
@@ -424,6 +439,13 @@ def main(argv=None):
             theme=args.theme,
             size=args.size,
             x_variable=args.x_var,
+            title=args.title,
+            xlabel=args.xlabel,
+            ylabel=args.ylabel,
+            xlim=args.xlim,
+            ylim=args.ylim,
+            palette=args.palette,
+            panel_labels=args.panel_labels,
         )
     else:
         report = convergence(args.model, args.var, args.output, args.tolerance)

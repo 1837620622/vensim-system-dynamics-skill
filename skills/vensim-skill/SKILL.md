@@ -34,7 +34,7 @@ metadata:
 3. 新模型：照模板写建模 JSON（格式见 [SPECIFICATIONS.md](references/SPECIFICATIONS.md)），`build` 生成 MDL，排版、极性和回路核对一起完成（二十几个变量约需 15 秒，上百个变量、多个视图时几分钟，多视图按 CPU 数并行，不要中断）。需要因果回路图时用同一份 JSON 跑 `cld`，得到每个子系统一张 CLD 和一张总体 CLD。输出里的每条“建议”都要处理：名字过长就精简，没声明的回路按给出的条目补进 `feedback_loops`，常量被移到别的视图就改 JSON；改完重新 `build`。
 4. 已有模型：先 `check --strict`；缺极性就 `fix --apply-polarity --output 新文件`，缺单位用 `fix --units-map`，没人用的输出指标用 `fix --mark-supplementary`（几个选项可一次写）。然后 `layout` 输出新文件，`visual --strict` 和 `check --strict` 复查；不合格时按报告里的对象 ID 处理，必要时用 `node_positions` 固定个别变量后重跑。单个视图排版默认最多 180 秒（`VENSIM_SKILL_LAYOUT_SECONDS` 可调，0 表示不限），到时返回当前最好的版面。
 5. 在 Vensim 中打开每个视图，运行 Check Model 和 Units Check，导出结构图。
-6. 仿真和实验：`simulate`、`experiment`、`convergence`；装了 PySD 时用 `crosscheck` 对照。结果图用 `graph` 或 `plot-data`（默认 Vensim DSS 风格，`--style default|plain|report`，`--size 1080p|2k|4k|宽x高`，`--plot-style lines|band|phase|grid`）；要 Vensim 原生结果图时用 `vensim-script` 生成 `.cin`、`.vgd` 和 `.cmd`，在 Vensim DSS 中运行（PLE/PLE+ 不支持命令脚本与 `.cin`，见 [VENSIM_EDITIONS.md](references/VENSIM_EDITIONS.md)）。
+6. 仿真和实验：`simulate`、`experiment`、`convergence`；装了 PySD 时用 `crosscheck` 对照。结果图用 `graph` 或 `plot-data`（默认 Vensim DSS 观感 + Okabe–Ito 色盲安全配色，`--style default|plain|report`，`--size 1080p|2k|4k|宽x高`，`--plot-style lines|band|phase|grid`，`--xlabel/--ylabel/--title`、`--xlim/--ylim`、`--palette`、`--panel-labels`；布局留白、图例/编号避让、等比例相位图、3.5 in 单栏最小有效字号 6 pt 等验收标准见 [RESULT_PLOTS.md](references/RESULT_PLOTS.md)）；要 Vensim 原生结果图时用 `vensim-script` 生成 `.cin`、`.vgd` 和 `.cmd`，在 Vensim DSS 中运行（PLE/PLE+ 不支持命令脚本与 `.cin`，见 [VENSIM_EDITIONS.md](references/VENSIM_EDITIONS.md)）。
 7. 交付 MDL、CSV/JSON（含`.run.json` 完整参数）、图件、诊断报告（`diagnose`）和检查报告；不交付 `preview` 调试图和临时文件。需要真实 Vensim 操作手册时，在 Windows + Vensim 机器上写过程 JSON（[procedures/README.md](assets/procedures/README.md)）跑 `manual`，或先用 `vensim-selftest` 自检。
 
 ## 命令
@@ -58,6 +58,7 @@ metadata:
 ./skill.sh compare work/model_layout.mdl --scenario work/policy.mdl --var 库存 --output figures/compare.png
 ./skill.sh graph work/model_layout.mdl --var 库存 --output figures/stock_4k.png --size 4k --style report
 ./skill.sh preview work/model_layout.mdl --output figures/model.png --size 4k   # 结构图 PNG（估算字宽）
+./skill.sh preview work/multi.mdl --view all --output figures/overview.png   # 多视图一览（或 --view 视图名）
 ./skill.sh crosscheck work/model_layout.mdl --var 库存 --output results/crosscheck.json
 ./skill.sh experiment work/model_layout.mdl --spec experiment.json --output-dir results/runs --plot figures/runs.png
 ./skill.sh convergence work/model_layout.mdl --var 库存 --output results/convergence.json

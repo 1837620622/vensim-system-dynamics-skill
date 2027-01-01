@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import math
 from html import escape
 from pathlib import Path
@@ -523,6 +524,90 @@ def render_view_png(view, lines, output, size=None, dpi=150, show_ids=False):
     }
 
 
+def render_overview_png(views, lines, output, size=None, dpi=150):
+    """全部视图一览：每个 Vensim 视图按自身版面渲染成一块，纵向排列并标出视图名。"""
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.image as mpimg
+        import matplotlib.pyplot as plt
+    except ImportError as exc:  # pragma: no cover - 依赖可选
+        raise RuntimeError(
+            "导出 PNG 预览需要可选依赖 matplotlib（requirements/plots.txt）"
+        ) from exc
+    import tempfile
+
+    from result_plotting import SIZE_MIN_SIDE, font_settings, parse_size
+
+    pixel_size = parse_size(size)
+    if isinstance(dpi, bool) or not isinstance(dpi, int) or not 72 <= dpi <= 1200:
+        raise ValueError("DPI 必须为 72 到 1200 的整数")
+    names = [view.name for view in views]
+    panels = []
+    with tempfile.TemporaryDirectory() as folder:
+        for index, view in enumerate(views):
+            target = Path(folder) / f"view_{index}.png"
+            info = render_view_png(view, lines, target, size=None, dpi=150)
+            panels.append((view.name, target.read_bytes(), info["width_px"], info["height_px"]))
+    margin = 30
+    gap = 26
+    label_px = 38
+    base_width = max(panel[2] for panel in panels)
+    natural = []
+    for _name, _data, width, height in panels:
+        scaled_h = max(1, round(height * base_width / width))
+        natural.append(scaled_h)
+    natural_height = margin * 2 + sum(label_px + h for h in natural) + gap * (len(panels) - 1)
+    if pixel_size is None:
+        width_px = max(SIZE_MIN_SIDE, base_width + 2 * margin)
+        height_px = max(SIZE_MIN_SIDE, natural_height)
+    else:
+        width_px, height_px = pixel_size
+    content_w = width_px - 2 * margin
+    content_h = height_px - 2 * margin
+    scale = min(content_w / base_width, content_h / max(1, natural_height - 2 * margin))
+    panel_by_name = {name: data for name, data, _, _ in panels}
+    fonts = font_settings("".join(names) + "0123456789/", None)
+    with plt.rc_context(fonts):
+        fig = plt.figure(figsize=((width_px + 0.01) / dpi, (height_px + 0.01) / dpi), dpi=dpi)
+        fig.patch.set_facecolor("white")
+        ax = fig.add_axes((0, 0, 1, 1))
+        ax.set_xlim(0, width_px)
+        ax.set_ylim(height_px, 0)
+        ax.axis("off")
+        px_to_pt = 72.0 / dpi
+        used_h = sum(label_px * scale + h * scale for h in natural) + gap * (len(panels) - 1)
+        cursor = max(margin, (height_px - used_h) / 2)
+        panel_w = base_width * scale
+        x0 = (width_px - panel_w) / 2
+        for (name, _data, _width, _height), scaled_h in zip(panels, natural, strict=False):
+            title_size = max(6.0, 26 * scale * px_to_pt * 1.0)
+            ax.text(
+                x0,
+                cursor + label_px * scale * 0.62,
+                name,
+                fontsize=title_size,
+                color="#161616",
+                ha="left",
+                va="center",
+            )
+            cursor += label_px * scale
+            panel_h = scaled_h * scale
+            image = mpimg.imread(io.BytesIO(panel_by_name[name]), format="png")
+            ax.imshow(image, extent=(x0, x0 + panel_w, cursor + panel_h, cursor), zorder=2)
+            cursor += panel_h + gap
+        fig.savefig(output, dpi=dpi, facecolor="white")
+        plt.close(fig)
+    return {
+        "preview": str(output),
+        "width_px": width_px,
+        "height_px": height_px,
+        "dpi": dpi,
+        "views": names,
+    }
+
+
 def render_preview(
     path: Path,
     output: Path,
@@ -538,9 +623,15 @@ def render_preview(
     models = [compare_with, path] if compare_with else [path]
     documents = [load_mdl(model) for model in models]
     if output.suffix.lower() == ".png":
-        if compare_with or len(documents[0][1]) != 1 and not view_name:
-            raise ValueError("多视图或前后比较请输出 .html；多视图导出 PNG 请用 --view 指定视图名")
+        if compare_with:
+            raise ValueError("前后比较请输出 .html；PNG 只导出单个模型")
         lines, views = documents[0]
+        if view_name == "all":
+            return render_overview_png(views, lines, output, size=size, dpi=dpi)
+        if len(views) != 1 and not view_name:
+            raise ValueError(
+                "多视图导出 PNG 请用 --view 指定视图名，或用 --view all 导出全部视图一览"
+            )
         if view_name:
             matches = [v for v in views if v.name == view_name]
             if not matches:

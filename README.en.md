@@ -81,17 +81,24 @@ Parameters sit next to the variable they act on, R/B loop markers sit in the mid
 
 No title by default, a thin frame with inward ticks and no grid; curves differ by both colour and line style so they survive black-and-white printing. Many samples become 5–95% and 25–75% bands. The style follows Rahmandad and Sterman (2012); sources for notation and layout are listed in [NOTATION.md](skills/vensim-skill/references/NOTATION.md) (Chinese).
 
-Output size and style are selectable (`--size`, `--style`; all rendered from the bundled example model):
+Output size, style and axis range are selectable (`--size`, `--style`, `--xlabel/--ylabel`, `--xlim/--ylim`, `--palette`, `--panel-labels`; all rendered from the bundled example model):
 
 | `--style default` (1080p) | `--style plain` (1080p) | `--style report` (1080p) |
 | --- | --- | --- |
 | ![default](docs/assets/style_default.png) | ![plain](docs/assets/style_plain.png) | ![report](docs/assets/style_report.png) |
 
-4K (`--size 4k`, 3840×2160, `--style report`): [docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png); there are also `--plot-style phase` (phase plot) and `grid` (small multiples).
+Default and report use the Okabe–Ito colour-blind-safe palette; `plain` is all black with each curve numbered once (1, 2, 3 at the curve end or separation point, avoiding the legend, other curves and the frame); the legend picks a blank corner of the axes that touches no curve, or moves to the right of the axes when none fits; the y range is rounded to cover the data and the x range is the full model run; non-background pixels cover about 94% of the canvas (thresholds in [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md) (Chinese)).
 
-Structure diagrams: `preview` renders SVG/HTML/PNG from the MDL sketch geometry; PNG supports 1080p/2k/4K (the `ev_adoption_zh` picture below is the real `preview --size 4k` output, 3840×2160; text widths are estimated and differ slightly from Vensim).
+4K (`--size 4k`, 3840×2160, `--style report`): [docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png).
 
-![EV adoption 4K structure diagram](docs/assets/ev_adoption_zh_4k.png)
+| Phase plot (equal aspect, open start marker, direction arrows) | Small multiples (`--plot-style grid --panel-labels`) |
+| --- | --- |
+| ![phase](docs/assets/phase_report.png) | ![grid](docs/assets/grid_report.png) |
+
+Structure diagrams: `preview` renders SVG/HTML/PNG from the MDL sketch geometry; PNG supports 1080p/2k/4K, `--view NAME` exports one view and `--view all` exports an overview of all views; shadow variables are written `<name>` without inner spaces. Text widths are estimated and differ slightly from Vensim. Left: `ev_adoption_zh` at `preview --size 4k` (3840×2160); right: `health_model` three-view overview at `preview --view all --size 2160x3840`.
+
+| ![EV adoption 4K structure diagram](docs/assets/ev_adoption_zh_4k.png) | ![health_model overview](docs/assets/health_overview_4k.png) |
+| --- | --- |
 
 ## Install
 

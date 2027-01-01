@@ -15,7 +15,7 @@
 | 配色 | 默认色盲安全配色（Okabe–Ito）：`#0072B2 #D55E00 #009E73 #CC79A7 #E69F00 #56B4E9 #000000 #999999`；`plain` 全黑；`--palette` 可换成 `okabe-ito` 或自己的 JSON 颜色列表，同一次运行/目标流程的图共用同一套配色与情景顺序 |
 | 图例 | 不超过 6 条曲线时自动选坐标区内不与任何曲线相交的空白角落（右上/左上/右下/左下/上中/下中/右中/左中依次尝试）；都放不下时移到坐标区右侧并把坐标区收紧保证图例在画布内；超过 6 条放图下两列；单条曲线不加图例 |
 | 坐标轴 | 横轴 `Time (单位)`，单位取自模型，`x_label` 或 `--xlabel` 可改；纵轴 `变量 (单位)`，`--ylabel` 可改；`--xlim/--ylim` 指定显示范围。默认横轴正好是模型全程，不截断也不外扩；纵轴按数据范围取整（刻度落在整步长上），总留白不超过数据跨度的 40%；时间为整数（年份）时只用整数刻度，纵轴不用偏移量和科学计数 |
-| 字体 | 西文 Times New Roman，中文宋体（Windows 的 SimSun，macOS 的 Songti SC，Linux 的 Noto CJK，找不到时自动选已装字体中覆盖汉字的那个）；逐字检查字形（包括 `--xlabel/--ylabel/--title` 的文字），缺字时报错。默认正文 12 pt、图例/曲线编号 11 pt、刻度 0.9 倍：画布缩到单栏 3.5 in（1/4 页宽）时最小有效字号约 6.0 pt |
+| 字体 | 默认内置 **Source Han Sans SC Regular**（思源黑体简体，SIL OFL 1.1，`assets/fonts/SourceHanSansSC-Regular.otf`，中西文同字体同基线）；系统字体只作后备（Windows：Microsoft YaHei、SimHei、SimSun、DengXian；macOS：PingFang SC、Songti SC、STHeiti；Linux：Noto Sans CJK SC、WenQuanYi）。逐字检查字形（含 `--xlabel/--ylabel/--title`），缺字先换回退字体、仍缺就列出缺字并报警，详见下节。默认正文 12 pt、图例/曲线编号 11 pt、刻度 0.9 倍：画布缩到单栏 3.5 in（1/4 页宽）时最小有效字号约 6.0 pt |
 | 布局 | `tight_layout` 填满画布：默认输出（不写 `--size`）下，非背景像素包围盒占画布宽 ≥ 90%、高 ≥ 85%、面积 ≥ 75%（小多图 ≥ 78%，相位图 ≥ 75%）；轴标题、刻度、图例、面板编号均不越出画布 |
 | 输出 | PNG 默认 300 dpi（`--dpi` 可改为 600），可加 `--formats png,pdf,svg` 同时导出矢量版；`--size 1080p\|2k\|4k\|宽x高` 指定像素尺寸（例如 `--size 4k` = 3840×2160） |
 | 像素尺寸与缩放 | `--size` 指定像素后画布 = 像素 ÷ dpi；字号、线宽、标记、刻度随画布宽度相对默认 6.3 in 等比缩放（4K@300dpi 约 2.03 倍），默认尺寸（1890×1140）保持不变 |
@@ -38,6 +38,15 @@
 - 相位图（`--plot-style phase --x-var X`）：**只有两轴量纲相同**（各情景变量单位元数据一致且相同）时才强制两轴等比例（`aspect=1`）——未指定 `--xlim/--ylim` 时画布按数据长宽比收紧、较窄方向补足范围使坐标区铺满，同时指定上下限时严格按给定范围并自动缩边；**两轴量纲不同或未标注**时改用自适应坐标铺满画布（`aspect="auto"`），在图内右上角标注量纲提示，清单写 `phase_aspect`、`phase_units`、`phase_note`，不再把 `件` 对 `件/Month` 压成一根斜线加一片空白。每条曲线起点画空心圆，沿轨迹加少量方向箭头（默认 2 个，`phase_arrows` 可设 0–4）。
 - 小多图（`--plot-style grid`）：每个变量一个子图、最多 2 列；奇数个变量时最后一个子图横跨两列，没有半个空格；各子图共用横轴范围、纵轴各自按数据取整；`--panel-labels` 给每个子图加 `(a)(b)(c)` 面板编号；图例放图下方居中，坐标区自动上移避让。
 
+## 字体、字形检查与排版规范
+
+- **内置字体**：Source Han Sans SC Regular（思源黑体简体，Adobe 官方 Release 2.005R，SIL OFL 1.1），来源、官方 SHA-256、字体文件 SHA-256、许可与覆盖统计见 [assets/fonts/README.md](../assets/fonts/README.md)。`font_support.py` 用 `matplotlib.font_manager.fontManager.addfont()` 登记它并设为所有文本的默认字体（自带拉丁字形，不混用 Times/DejaVu）；系统字体只作后备。
+- **回退链**：内置思源黑体 → Windows：Microsoft YaHei、SimHei、SimSun、DengXian；macOS：PingFang SC、Songti SC、STHeiti；Linux：Noto Sans CJK SC、WenQuanYi Zen Hei / Micro Hei → 其它已安装的 CJK 字体（排除 Last Resort / Unifont / Symbola / 彩色 emoji 占位字体）。`--plot-config` 的 `font_family` 非空时排在回退链最前，指定字体未安装直接报错。
+- **逐字符缺字检查**：出图前对正文、轴标题、刻度、图例、情景名、标题与图内注释逐字符查 matplotlib 字体字符表；缺字先换回退字体，仍缺字就明确列出缺的字符并报警——`font_settings` 发 `UserWarning` 并写 stderr，导出清单 `.plot.json` 的 `glyph_coverage.missing_chars` / `warning` 留记录（`font_source` 记 `bundled` / `custom` / `system`，`resolved_font_families` 记实际字体列表）。`audit` 对模型文字打印缺字警告，`visual --strict` 遇缺字判不通过；`preview` 的 PNG/SVG/HTML 与 `manual` 导出同样写 `glyph_coverage`。
+- **导出嵌入**：SVG 用 `svg.fonttype='path'`（文字转路径，文件内没有 `<text>`），PDF 用 `pdf.fonttype=42`（Type0 / CIDFontType2 嵌入字体子集），PNG 保持指定像素与 DPI（4K@300dpi 为 3840×2160, 300 dpi）。
+- **排版规范（`typography_spec`，清单 `typography` 字段）**：三种样式共用一套字号比例，随画布宽度缩放（默认 6.3 in = 1.0；1080p 1.0159；2K 1.3545；4K 2.0317 倍）：标题 = 正文 +1 pt（13 pt@base，4K 25.38 pt）、轴标题 = 正文 12 pt（4K 24.38）、刻度 0.9×（4K 21.94）、图例/曲线编号 11 pt（4K 22.35）、面板编号 0.95×（4K 23.16）、图内注释 max(7.0, 7.2×scale)（4K 14.63）；字重全部 Regular（标题用字号区分，不内置 Bold，省约 17 MB）、多行行距 1.25、`tight_layout` pad 0.4 in、刻度文字间距 4×scale pt、刻度长 3.5×scale pt、边框 0.8×scale pt、图例与坐标区净距 6 px、负号用 ASCII hyphen。完整表与样式差异见 [APPEARANCE.md](APPEARANCE.md)。
+- **边界**：结果图 SVG/PDF 自带字形；草图 `preview` 的 SVG/HTML 与 `manual.html` 是浏览器文档，使用 CSS 字体栈（`"Source Han Sans SC","Noto Sans CJK SC","PingFang SC","Microsoft YaHei","SimHei",sans-serif`），不含嵌入字体，依赖查看机器的中文字体。
+
 ## 出图质量验收标准（测试 `tests/test_plot_quality.py` 逐条断言）
 
 | 项目 | 要求 | 依据 |
@@ -48,7 +57,8 @@
 | 配色 | `default`/`report` 使用 Okabe–Ito 色盲安全配色；`plain` 全黑 + 线型 + 编号；同一次实验或目标流程内配色与情景顺序一致 | Okabe & Ito（2008）*Color Universal Design*；Nature/PLOS 图件指南 |
 | 字号 | 画布缩到单栏 3.5 in（1/4 页宽）时最小有效字号 ≥ 6.0 pt（默认正文 12 pt、刻度 10.8 pt、图例 11 pt） | 期刊图件指南常见下限 5–7 pt（PLOS、Nature）；脚本 `effective_font_points()` 计算并写入清单 |
 | 视角 | 相位图同量纲等比例 / 异量纲自适应 + 量纲提示、起点空心圆、受控方向箭头（≤ 4/曲线）；结构图按视图 `--view` 或 `--view all` 一览导出；流向按 [APPEARANCE.md](APPEARANCE.md) 左→右为主 | 本仓库规范；Vensim 视图约定 |
-| 出版输出 | PNG ≥ 300 dpi（含 4K 预设），可同时导出 SVG/PDF 矢量；清单记录 `labels`、`limits`、`palette`、`effective_font_points` | 期刊图件指南（矢量 + 300–600 dpi 位图） |
+| 出版输出 | PNG ≥ 300 dpi（含 4K 预设），可同时导出 SVG/PDF 矢量（SVG 文字转路径、PDF 嵌入字体）；清单记录 `labels`、`limits`、`palette`、`effective_font_points`、`resolved_font_families`、`font_source`、`glyph_coverage`、`typography` | 期刊图件指南（矢量 + 300–600 dpi 位图） |
+| 字体与字形 | 默认内置 Source Han Sans SC Regular；逐字符检查字形，缺字先回退再列出缺字报警（`audit` 警告、`visual --strict` 失败、清单 `glyph_coverage`）；内置字体覆盖 GB2312 6763 字与全部内置中文文案 | SIL OFL 1.1；见 [assets/fonts/README.md](../assets/fonts/README.md) |
 
 ## 绘图类型（`--plot-style`）
 
@@ -76,7 +86,7 @@
 ./skill.sh graph model.mdl --var 库存 --output figures/stock_palette.png --palette okabe-ito --title "政策对比"
 ```
 
-多个 `--var` 时每个变量单独出一张图（`stock_01.png`、`stock_02.png`），对应关系写在同名 `.plot.json` 里，清单还记录每个文件的 SHA-256、使用的字体、全部运行参数、像素尺寸（`size.width_px/height_px/scale`）、`labels`（x/y/title）、`limits`（xlim/ylim）、`palette`、`effective_font_points`；`grid` 小多图例外，输出一张图并在清单里列出变量列表。PDF 和 SVG 去掉了生成时间，同一份数据重复导出得到相同文件。
+多个 `--var` 时每个变量单独出一张图（`stock_01.png`、`stock_02.png`），对应关系写在同名 `.plot.json` 里，清单还记录每个文件的 SHA-256、使用的字体（`resolved_font_families`、`font_source`）、字形覆盖（`glyph_coverage`）、排版规范（`typography`）、全部运行参数、像素尺寸（`size.width_px/height_px/scale`）、`labels`（x/y/title）、`limits`（xlim/ylim）、`palette`、`effective_font_points`；`grid` 小多图例外，输出一张图并在清单里列出变量列表。PDF 和 SVG 去掉了生成时间，同一份数据重复导出得到相同文件。
 
 ## 单因素敏感性示例
 

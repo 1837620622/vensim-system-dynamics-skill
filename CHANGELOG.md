@@ -1,5 +1,46 @@
 # 更新记录
 
+## 2.11.0（2027-01-02）
+
+### 新功能：字体工作流（中文不乱码、不缺字）
+
+#### 内置字体
+- 随技能内置 **Source Han Sans SC Regular**（思源黑体简体，SIL Open Font License 1.1）：`skills/vensim-skill/assets/fonts/SourceHanSansSC-Regular.otf`（16,529,832 字节 ≈ 15.8 MiB，字体文件 SHA-256 `f1d8611151880c6c336aabeac4640ef434fa13cbfbf1ffe82d0a71b2a5637256`），许可全文 `assets/fonts/LICENSE.txt`（4,463 字节），来源与覆盖清单 `assets/fonts/README.md`。
+- 来源：Adobe 官方仓库 `adobe-fonts/source-han-sans` 的 Release **2.005R**（2025-06-18）资产 `09_SourceHanSansSC.zip`（95,177,106 字节，官方 SHA-256 `ef7364f7ac2564be1ae9c1d74276de2653fe38b73449070398c4fc0b7e032ff1`，与 GitHub Releases API 的 asset digest 一致），包内路径 `OTF/SimplifiedChinese/SourceHanSansSC-Regular.otf`。
+- 覆盖范围（`tests/test_fonts.py` 断言）：GB2312 全部 **6763 / 6763** 汉字（一级 3755 + 二级 3008）、ASCII 95 / 95、常用中英文标点与符号，以及 `skills/vensim-skill/` 下脚本、模板、过程、模型与参考文档里的全部 CJK 文案（逐字符核对，缺字为 0）。
+- 体积代价：仓库工作区 +16,529,832 字节（≈ 15.8 MiB）+ 许可与清单约 5 KB；Release zip 因字体的 deflate 增加约 13.75 MB（zip 约 14.1 MB；字体本体压缩后 13,733,951 字节）。只内置 Regular 一个字重（再内置 Bold 会再加 16,963,428 字节 ≈ 17 MB）；标题与强调用字号（标题 +1 pt）区分。
+- `scripts/font_support.py`：用 `matplotlib.font_manager.addfont` 登记内置字体并设为所有文本的默认字体（自带拉丁字形，中西文同一字体、同一基线）；系统字体只作后备，回退链 Windows（Microsoft YaHei、SimHei、SimSun、DengXian）/ macOS（PingFang SC、Songti SC、STHeiti）/ Linux（Noto Sans CJK SC、WenQuanYi Zen Hei / Micro Hei）→ 其它已安装 CJK 字体（排除 Last Resort / Unifont / Symbola / 彩色 emoji 占位字体）。
+
+#### 逐字符字形检查与报警
+- 出图前按 matplotlib 字符表逐字核对正文、轴标题、刻度、图例、情景名、标题与图内注释；缺字先换回退字体，仍缺字就明确列出缺的字符：`font_settings` 发 `UserWarning` 并写 stderr，导出清单 `.plot.json` 新增 `glyph_coverage`（`missing_chars`、`warning`、`font_source`、`resolved_font_families`）；草图 PNG/SVG/HTML 与 `manual` 导出同样记录 `glyph_coverage`。
+- `audit` 新增缺字警告（`WARNING 字形覆盖: 字体缺少以下字形…`）；`visual --strict` 遇缺字判不通过（各视图 `glyph_missing`、报告 `font_coverage`、`pass: false`）；`doctor` 的 `plot_fonts` 报告内置字体、回退链与缺字。
+- Linux CI 用真实缺字模型回归（CJK 扩展 B 字注入示例 → `audit` 警告、`visual --strict` 退出码 1、缺字字符原样列出）；此前 `pytest` 的 71 条 “Glyph … missing from font(s) DejaVu Sans” CJK 警告全部消失，只在故意缺字回归里保留 2 条 matplotlib 警告。
+- 顺带修复：`goal` 报告里的 `✗`（U+2717，内置字体没有该字形）改为 `×`（U+00D7，内置字体覆盖）。
+
+#### 导出嵌入与排版规范
+- 结果图 SVG 使用 `svg.fonttype='path'`（文字转路径，文件内无 `<text>`），PDF 使用 `pdf.fonttype=42`（嵌入 Type0 / CIDFontType2 字体子集），PNG 保持指定像素与 DPI；`tests/test_fonts.py` 断言。
+- 新增 `typography_spec()`：`default` / `plain` / `report` 三种样式与 1080p / 2K / 4K 预设共用字号比例（1080p@300dpi 1.0159×、2K 1.3545×、4K 2.0317×；标题 = 正文 +1 pt 即 13 pt@base、轴标题 12 pt、刻度 10.8 pt、图例/曲线编号 11 pt、面板编号 11.4 pt、图内注释 max(7.0, 7.2×scale)；字重统一 Regular、行距 1.25、`tight_layout` pad 0.4 in、刻度朝内长 3.5×scale pt、刻度间距 4×scale pt、边框 0.8×scale pt、图例净距 6 px、负号用 ASCII hyphen），写入 `.plot.json` 的 `typography`；文档见 `references/APPEARANCE.md`、`references/RESULT_PLOTS.md` 与中英文 README。
+- 修复曲线编号裁切：`_place_curve_labels` 改用真实 `Text` 包围盒测量（内置思源黑体的行盒比 `get_text_width_height_descent` 高约 8 px@4K）；曲线终点在坐标区右上角时编号不再压到/越出上边框。
+- 草图 `preview` 的 SVG/HTML 与 `manual.html` CSS 字体栈加入 `"Source Han Sans SC"` 与各平台中文字体。
+- README 中英 4K 样张全部用内置思源黑体重出（`inventory_zh`、`water_feedback_zh`、`ev_adoption_zh_4k`、`style_default/plain/report`、`phase_report`、`grid_report`、`inventory_scenarios(_4k)`、`inventory_monte_carlo`、`health_overview_4k` 与两张放大图），无裁切、无重叠、无大片空白。
+
+#### Vensim 字体调查与 `vensim-info` 字体诊断（只读）
+- `vensim-info` 新增 `font_diagnostics`：Vensim 自带字体（`Windows\Fonts` 的 `VensimSansSC-Regular/Bold.otf` 等 26 个 `Vensim*` 文件）、系统 CJK 字体、`venple.ini` 的 `DefaultFonts` / `DefaultFont2` / `DefaultVariableFace` / `GraphFonts` / `GraphLegendFonts` / `PrintFonts` 解析、Wine `Fonts\Replacements` 状态与官方依据（`Vensim.chm` 24165 / 24180 / 23010 / 24305 / 20135 / 24555 / 24715）。
+- 官方事实：自定义图（`.vgd`）没有字体字段，图表字体须在 Vensim Tools → Options 的 Fonts / Graphs 页设置（24165、24180）；MDL 词对象字体由 `build` 写 `Vensim Sans SC|12`（`sketch.font_family` / `font_size` 可改，24305/23010）；Wine 下 `Select View` 等控件中文需 Wine 注册表 `Fonts\Replacements` 映射 `Vensim Sans SC`（Wine 前缀级配置，真实 Windows 不需要；skill 只读检测，不改注册表）。
+- 写入 `references/VENSIM_EDITIONS.md`「字体实测与官方帮助」节，并在 README、SKILL.md、APPEARANCE.md 写清字体策略、来源与许可、回退顺序与缺字报警行为（中英文逐节一致）。
+
+### 修复（2.10.0 发布后复查发现）
+- `README.md` 指向 `RESULT_PLOTS.md` 的锚点更正：`#出图质量验收标准测试-tests_test_plot_qualitypy-逐条断言` → `#出图质量验收标准测试-teststest_plot_qualitypy-逐条断言`（GitHub 实际渲染的 heading id，curl 页面 HTML 核实）。
+- `docs/SMOKE_WINDOWS.md`、`README.md` / `README.en.md`、`SKILL.md` 如实说明：仓库 `.github/workflows/` 目前只有 `validate.yml`；真机冒烟仅提供脚本 `tools/ci_smoke_windows.py`（需 `VENSIM_PLE_SETUP_URL`，缺失时 skipped），其 workflow 文件尚未入库（GitHub App 无 workflows 写权限，需维护者在 GitHub 网页添加）。删去“在 Actions 页面手动运行 `Smoke Vensim (Windows)`”等把它写成现有 workflow 的表述，给出本地 Windows 运行命令。
+- `docs/SMOKE_WINDOWS.md` 里过期的「CHANGELOG 未发布节」引用改为「CHANGELOG 2.10.0 节」。
+- 版本号升到 2.11.0：`scripts/version.py`、`pyproject.toml`、`SKILL.md` metadata、中英 README 徽章与测试同步；`tools/package_release.py --check` → `version 2.11.0 consistent`。
+
+### 测试与验证
+- `pytest -q`：**443 passed, 2 skipped**（新增 `tests/test_fonts.py` 13 项）；`ruff check .`、`ruff format --check .`、`compileall`、`bandit`、`package_release.py --check` 均通过。
+- 真机（Wine 11.23 + 真实 Vensim PLE 11.1.0 x64，`Renderer=0` 默认草图渲染器）：`vensim-selftest` **11/11 PASS**（9 张截图可用，生成 `current.vdfx`）；三个示例打开与 Ctrl+S 另存重开线条正常，箭头字段（`shape` 0/3/4/100、`pol` 43/45/0、`thick` 0/22、`hasf`=1、`dtype`=64、`res`=0、`color`=0-0-0、`font`、点数 1 或 4–16）与 `Vensim.chm` Sketch Object Detail 对照合法、Vensim 另存保持（`font` 由 Vensim 规范为 `|||0-0-0`，管道控制点按缩放重算）；`health_model` 重排后三视图在默认渲染器下无飞线、无箭头穿字。
+- 仍未验证的边界：Vensim 9/10 本环境无可执行文件未实跑；真实 Windows 桌面（Vensim 字体、界面字体、注册表）未验证；Vensim DSS 命令脚本未在 DSS 真机执行；草图 `preview` SVG/HTML 与 `manual.html` 依赖查看机器的中文字体。
+
+
 ## 2.10.0（2027-01-01）
 
 Vensim 11.1.0 草图飞线兼容修复。

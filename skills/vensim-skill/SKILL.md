@@ -4,7 +4,7 @@ description: "Build, lay out, check and simulate Vensim system dynamics models (
 license: "Source-available; non-commercial free, commercial licence required; see LICENSE"
 compatibility: "Python 3.10+ on Windows, macOS and Linux (CI: Ubuntu, macOS, Windows; Python 3.10-3.12). Build, layout, check and the built-in simulation use the standard library only. Optional: PySD for crosscheck, matplotlib for plots, SciPy for calibrate/optimize, networkx for the planarity check. Vensim for native .mdl checks and structure pictures; Vensim DSS for command scripts and Changes (.cin) files (not available in PLE or PLE Plus per Ventana documentation)."
 metadata:
-  version: "2.10.0"
+  version: "2.11.0"
 ---
 
 # Vensim 建模、排版与仿真
@@ -42,6 +42,7 @@ metadata:
 8. **每条箭头都标正负号，这是原则性要求。** SFD 和 CLD 里的每条信息箭头（含常量引出的箭头和存量初值箭头）都要有 `+` 或 `-`，`build` 默认 `polarity: all`。符号按方程判断，不按变量名或曲线涨跌猜；方程推不出的按基准运行数值偏导确定，仍推不出的（时间开关、平滑或延迟时间、分母可正可负的比值等）由建模者按经济或物理含义在 `links` 里写明，并在说明里写成立的取值范围。`build`、`cld` 遇到无极性箭头时退出码为 1（草稿阶段可加 `--allow-unsigned`），`check --strict` 同样失败。已有 MDL 没有 JSON 时用 `fix --apply-polarity` 补写方程或数值偏导推得出的符号，它不改方程，推不出的列在 `unsigned_remaining` 里，由建模者判断后在 Vensim 里补标并在说明里写依据。用 `feedback` 核对回路，未标号箭头的 `suggested` 字段给出建议符号和来源。
 9. **参数来自当前资料。** 时间范围、初值、参数、情景幅度、抽样次数和种子都按当前任务确定；示例和参考模型里的数值不能拿来填空。缺资料时列出缺项。
 10. **结果图用 Python 出，默认 4K。** 数据图、结果图、相位图、小多图、结构图 PNG 默认按 4K（`--size 4k`，3840×2160）出，科研/报告场景用 `--style report`；`goal` 报告流程默认就是 4K + report。`graph`/`compare`/`plot-data` 的命令行 `--size` 默认值保留兼容旧行为（1890×1140），**Agent 调用这些出图命令时默认传 `--size 4k --style report`**（用户明确要求其它尺寸/风格时除外），需要矢量时加 `--formats png,svg,pdf`；`--size 1080p|2k|4k|WxH` 仍可选。坐标框细线、刻度朝内、无网格；颜色和线型同时区分曲线；超过 8 条曲线分组出图（`max_lines`），蒙特卡洛画分位带；数据不平滑、不删点。样式与验收标准见 [RESULT_PLOTS.md](references/RESULT_PLOTS.md)。
+10b. **中文与字体。** Python 出图默认使用内置的 Source Han Sans SC（思源黑体简体 Regular，`assets/fonts/SourceHanSansSC-Regular.otf`，SIL OFL 1.1，中西文同字体同基线）；系统字体只作后备（Windows：Microsoft YaHei、SimHei、SimSun、DengXian；macOS：PingFang SC、Songti SC、STHeiti；Linux：Noto Sans CJK SC、WenQuanYi）。每次出图前逐字检查字形，缺字先换回退字体，仍缺字就列出缺的字符并报警：`audit` 打印缺字警告，`visual --strict` 判不通过，导出清单 `.plot.json` 的 `glyph_coverage` 与 stderr 记录缺字；交付前处理掉 `glyph_missing`。结果图 SVG 文字转路径、PDF 嵌入字体，PNG 保持像素与 DPI；三种样式与 1080p/2k/4k 的字号、字重、行距、边距规范见 [APPEARANCE.md](references/APPEARANCE.md) 与 [RESULT_PLOTS.md](references/RESULT_PLOTS.md)。Vensim 自身字体（草图 `Vensim Sans SC`、图表字体、界面字体）只读诊断见 `vensim-info` 的 `font_diagnostics` 与 [VENSIM_EDITIONS.md](references/VENSIM_EDITIONS.md)；Wine 控件字体替换只属于 Wine 环境，不要改用户注册表。
 11. **结构图从 Vensim 导出。** `preview` 生成的 HTML/SVG/PNG 用估算字宽，只用来定位问题和交付前的结构示意（PNG 可出 1080p/2k/4K）。没有 Vensim 时交付 MDL 和检查报告，并写明“未在 Vensim 中核对”。
 12. **如实报告。** 几何检查通过（`pass`）和已在 Vensim 中核对是两回事；没做的检查不能写成通过。内置引擎或 PySD 的结果不能说成 Vensim 原生运行。真机操作和截图只来自 `manual`/`vensim-selftest` 在真实 Vensim 上的实际执行（本地 Windows/macOS 或云 Linux + Wine）；没有真机运行时不得输出截图或宣称手册已完成。`manual`/`vensim-selftest` 会硬性核对启动对话框（更新检查 No、About Close、自动备份 No）、Check/Units 结果框文本（`Model is OK.` / `Units are OK`）、运行后模型目录出现新的 `.vdfx`，并要求相邻截图 SHA 不同、黑像素占比 ≤ 50%、尺寸合理不越界；任何一步失败都写进手册标为失败并返回非零退出码，绝不写 OK。
 13. **先诊断再结论。** 交付前跑 `diagnose --dt-check`：静态（未定义变量、语法、循环依赖、时间设置）、单位、极性、草图、数值（非有限值/数量级/负存量）问题逐条处理；报告里区分“已在本机验证”和“需要在 Vensim 里核对”。

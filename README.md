@@ -2,7 +2,7 @@
 
 [![Validate skill](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml/badge.svg)](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml)
 [![Release](https://img.shields.io/github/v/release/1837620622/vensim-system-dynamics-skill)](https://github.com/1837620622/vensim-system-dynamics-skill/releases/latest)
-![Version](https://img.shields.io/badge/version-2.10.0-2f6f9f)
+![Version](https://img.shields.io/badge/version-2.11.0-2f6f9f)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)
 ![License](https://img.shields.io/badge/license-source--available%20%7C%20commercial%20paid-8a8a8a)
 
@@ -41,6 +41,15 @@
 | 日常主路径（AI 沙箱） | 纯 Python 完成建模、诊断、仿真与全部出图/报告（PNG/SVG/PDF，含 4K 与三风格、相位图、小多图、结构图） | Python 3.10+；可选 matplotlib、PySD、SciPy；无需显示环境 |
 | GitHub Actions | 只负责冒烟测试与跨平台兼容性回归（Ubuntu/macOS/Windows × Python 3.10–3.12；沙箱冒烟 `tests/test_sandbox_smoke.py` 必跑）。真机冒烟脚本 `tools/ci_smoke_windows.py` 需 `VENSIM_PLE_SETUP_URL`（缺失时 skipped）；仓库 `.github/workflows/` 目前只有 `validate.yml`，该 workflow 文件尚未入库，需维护者在 GitHub 网页手动添加后才能跑 | 仓库 CI |
 | 验证与真实软件截图 | 仅两种方案：① 本地 Windows / macOS 电脑；② 云 Linux + Wine。按需显式运行 `vensim-info`、`capture`、`vensim-selftest`、`manual` | 该环境里已安装的 Vensim |
+
+## 字体与中文显示
+
+- **内置字体**：Python 出图默认使用随技能分发的 **Source Han Sans SC（思源黑体简体 Regular）**，位于 `skills/vensim-skill/assets/fonts/SourceHanSansSC-Regular.otf`，SIL OFL 1.1 许可。它自带拉丁字形，中西文同一字体、同一基线。上游为 Adobe 官方 Release `2.005R` 的 `09_SourceHanSansSC.zip`，官方 SHA-256 `ef7364f7…b032ff1` 与字体文件 SHA-256 `f1d86111…a5637256`、许可全文 `LICENSE.txt`、覆盖统计见 [assets/fonts/README.md](skills/vensim-skill/assets/fonts/README.md)。只内置 Regular 一个字重（标题用 +1 pt 区分，不靠粗体）；字体文件 16.5 MB，Release 压缩包因此增加约 13.75 MB（zip 约 14.1 MB）。
+- **回退顺序**：内置思源黑体 → 平台字体链（Windows：Microsoft YaHei、SimHei、SimSun、DengXian；macOS：PingFang SC、Songti SC、STHeiti；Linux：Noto Sans CJK SC、WenQuanYi Zen Hei / Micro Hei）→ 其它已安装的 CJK 字体。系统字体只作后备。
+- **逐字符字形检查**：每次出图前按 matplotlib 字体字符表逐字核对；缺字先换回退字体，仍缺字就明确列出缺的字符并报警（`warnings` + stderr + `.plot.json` 的 `glyph_coverage`）。`audit` 打印缺字警告，`visual --strict` 遇缺字判不通过；`preview` 与 `manual` 导出同样记录 `glyph_coverage`。测试在 Linux CI 用真实缺字模型回归（`tests/test_fonts.py`），并验证内置字体覆盖 GB2312 全部 6763 个汉字与技能全部内置中文文案。
+- **导出不依赖本机字体**：结果图 SVG 用 `svg.fonttype='path'`（文字转路径），PDF 用 `pdf.fonttype=42`（嵌入字体子集），PNG 保持指定像素与 DPI；在没装该字体的机器上打开也不乱码。草图 `preview` 的 SVG/HTML 与 `manual.html` 是浏览器文档，使用 CSS 字体栈（思源黑体优先，接各平台中文字体），不含嵌入字体；`manual` 里的截图直接来自真实 Vensim 窗口。
+- **排版规范**：`default` / `plain` / `report` 三种样式与 `1080p` / `2k` / `4k` 预设共用同一套字号比例（随画布宽度缩放：1080p@300dpi 约 1.016 倍、2K 约 1.355 倍、4K 约 2.032 倍；标题 = 正文 +1 pt、轴标题 = 正文 12 pt、刻度 0.9 倍、图例/曲线编号 11 pt、面板编号 0.95 倍、图内注释 7.2×scale；字重统一 Regular，行距 1.25，`tight_layout` 边距 0.4 in，刻度朝内），清单 `typography` 字段逐项记录；完整表格见 [APPEARANCE.md](skills/vensim-skill/references/APPEARANCE.md) 与 [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md)。下方 4K 样张全部用内置字体重新渲染，无裁切、无重叠、无大片空白。
+- **Vensim 自己的字体**：`vensim-info` 的 `font_diagnostics` 只读报告 Vensim 自带字体（安装到 `Windows\Fonts` 的 `VensimSansSC-*.otf` 等）、系统 CJK 字体、`venple.ini` 的 `DefaultFonts` / `GraphFonts` / `GraphLegendFonts` / `PrintFonts` / `DefaultVariableFace` 键与 Wine 注册表 `Fonts\Replacements` 状态。MDL 词对象的字体字段由 `build` 写 `Vensim Sans SC|12`（`sketch.font_family` / `font_size` 可改）；Vensim 自定义图没有字体字段，须在 Vensim Tools → Options 的 Fonts / Graphs 页设置（官方帮助）。Wine 下 `Select View` 等控件显示方块时，把 `HKCU\Software\Wine\Fonts\Replacements` 的 `MS Shell Dlg` / `Tahoma` 等映射到 `Vensim Sans SC`——这是 Wine 前缀级配置，真实 Windows 不需要，skill 只读检测、不改注册表。详见 [VENSIM_EDITIONS.md](skills/vensim-skill/references/VENSIM_EDITIONS.md)。
 
 ## 版本兼容（Vensim 9 / 10 / 11）
 
@@ -130,7 +139,7 @@ Duggan 教材的 Student Flows 模型。原图有文字重叠、连线交叉和�
 
 默认与 report 都用 Okabe–Ito 色盲安全配色；`plain` 全黑，每条曲线只标一次编号（1、2、3，末端或分离处，避让图例、其它曲线与边框）；图例自动选坐标区内不与曲线相交的空白角落，放不下时移到坐标区右侧；纵轴按数据范围取整，横轴为模型全程；非背景像素包围盒占画布约 94%（上限与阈值见 [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md#出图质量验收标准测试-teststest_plot_qualitypy-逐条断言)）。
 
-以上三张与下方相位图、小多图、结构图样张均已按 4K（`--size 4k`，3840×2160）生成；`goal` 报告流程默认就是 4K + report 风格。情景对比 4K：[docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png)。
+以上三张与下方相位图、小多图、结构图样张均已按 4K（`--size 4k`，3840×2160）生成，并用内置思源黑体（Source Han Sans SC Regular）渲染；`goal` 报告流程默认就是 4K + report 风格。情景对比 4K：[docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png)。
 
 | 相位图（4K，异量纲自适应铺满并标注，起点空心圆 + 方向箭头） | 小多图（4K，`--plot-style grid --panel-labels`） |
 | --- | --- |
@@ -138,7 +147,7 @@ Duggan 教材的 Student Flows 模型。原图有文字重叠、连线交叉和�
 
 相位图只在两轴量纲相同时强制等比例；量纲不同（如图中 `件/Month` 对 `件`）时自适应铺满画布，并在图内右上角标注量纲提示，见 [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md)。
 
-结构图：`preview` 按 MDL 草图几何渲染 SVG/HTML/PNG，PNG 可出 1080p/2k/4K，`--view 视图名` 按视图导出，`--view all` 导出全部视图一览；阴影变量写 `<名称>`（无内侧空格）。字宽是估算值，与 Vensim 中的显示略有差别。下图左为 `ev_adoption_zh` 的 `preview --size 4k`（3840×2160），右为 `health_model` 三视图按 2.10.0 规则重排后的 `preview --view all --size 2160x3840` 一览（三视图 `visual --strict` 零缺陷）。
+结构图：`preview` 按 MDL 草图几何渲染 SVG/HTML/PNG，PNG 可出 1080p/2k/4K，`--view 视图名` 按视图导出，`--view all` 导出全部视图一览；阴影变量写 `<名称>`（无内侧空格）。字宽是估算值，与 Vensim 中的显示略有差别。下图左为 `ev_adoption_zh` 的 `preview --size 4k`（3840×2160），右为 `health_model` 三视图按 2.11.0 规则重排后的 `preview --view all --size 2160x3840` 一览（三视图 `visual --strict` 零缺陷）。
 
 | ![新能源汽车推广 4K 结构图](docs/assets/ev_adoption_zh_4k.png) | ![health_model 视图一览](docs/assets/health_overview_4k.png) |
 | --- | --- |
@@ -306,6 +315,7 @@ skills/vensim-skill/
 ├── assets/molecules/     标准结构模板库（一阶衰减、S 形扩散、库存调节、三阶延迟）
 ├── assets/procedures/    真机操作过程 JSON（自检、快速上手）
 ├── assets/reference_models/  7 个教材模型及其许可证
+├── assets/fonts/         内置思源黑体（SIL OFL 1.1）与许可、来源清单
 └── requirements/         可选依赖与版本下限
 tests/                    回归测试
 docs/                     开发说明与 README 图片
@@ -317,6 +327,7 @@ docs/                     开发说明与 README 图片
 - 两个 Python 后端一致，不代表与 Vensim 逐点相同。
 - PySD 解析不了部分老版本官方示例和带数组的模型。
 - 字宽和折行是估算值，最终图面以 Vensim 为准。
+- 结果图 SVG/PDF 自带字形；草图预览 SVG/HTML 与 `manual.html` 是浏览器文档，依赖查看机器上的中文字体（CSS 回退栈），不含嵌入字体。
 - 没有 Vensim 的环境只能交付 MDL 和检查报告，要写明“未在 Vensim 中核对”；Vensim 原生结果图和 Check Model / Units Check 需要在装有 Vensim 的机器上做。
 - `vensim-script` 生成的命令脚本（`.cmd`）只在 Vensim DSS 中执行，`.cin` 变更文件也不支持 PLE / PLE Plus（官方文档）；不支持的版本请用 `graph` / `plot-data` 出图。
 - `capture`/`manual`/`vensim-selftest` 的真实 Vensim 窗口驱动是 Windows 实现，本仓库测试环境没有 Vensim，真机行为（窗口响应、截图内容）需要在本机用 `vensim-selftest` 核对；无交互桌面的 CI 主机上截图可能是全黑/全同色，`vensim-selftest` 会如实报告。

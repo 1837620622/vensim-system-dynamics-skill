@@ -2,7 +2,7 @@
 
 [![Validate skill](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml/badge.svg)](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml)
 [![Release](https://img.shields.io/github/v/release/1837620622/vensim-system-dynamics-skill)](https://github.com/1837620622/vensim-system-dynamics-skill/releases/latest)
-![Version](https://img.shields.io/badge/version-2.10.0-2f6f9f)
+![Version](https://img.shields.io/badge/version-2.11.0-2f6f9f)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)
 ![License](https://img.shields.io/badge/license-source--available%20%7C%20commercial%20paid-8a8a8a)
 
@@ -41,6 +41,15 @@ The everyday path runs entirely on Python inside an AI sandbox (build, diagnose,
 | Everyday path (AI sandbox) | Pure Python build, diagnose, simulation and all plots/reports (PNG/SVG/PDF, 4K and three styles, phase plot, small multiples, structure diagrams) | Python 3.10+; optional matplotlib, PySD, SciPy; no display |
 | GitHub Actions | Smoke tests and cross-platform regression only (Ubuntu/macOS/Windows × Python 3.10–3.12; sandbox smoke `tests/test_sandbox_smoke.py` always runs). The real-Vensim smoke script `tools/ci_smoke_windows.py` needs `VENSIM_PLE_SETUP_URL` and is marked skipped without it; `.github/workflows/` currently contains only `validate.yml`, and the smoke workflow file is not in the repository yet (a maintainer must add it in the GitHub web UI before it can run) | repository CI |
 | Verification and real software screenshots | Only two setups: (1) a local Windows / macOS computer; (2) cloud Linux + Wine. Run `vensim-info`, `capture`, `vensim-selftest`, `manual` explicitly when needed | Vensim installed in that environment |
+
+## Fonts and Chinese text
+
+- **Bundled font**: Python plots use **Source Han Sans SC** (Regular, Simplified Chinese sans-serif) shipped in `skills/vensim-skill/assets/fonts/SourceHanSansSC-Regular.otf` under SIL OFL 1.1. It contains Latin glyphs too, so Chinese and Latin share one font and one baseline. It comes from Adobe's official release `2.005R`, asset `09_SourceHanSansSC.zip` (official SHA-256 `ef7364f7…b032ff1`, font file SHA-256 `f1d86111…a5637256`); the licence text (`LICENSE.txt`) and coverage figures are in [assets/fonts/README.md](skills/vensim-skill/assets/fonts/README.md). Only the Regular weight is bundled (titles are distinguished by +1 pt, not bold); the font file is 16.5 MB, so the release zip grows by about 13.75 MB (to about 14.1 MB).
+- **Fallback order**: bundled Source Han Sans SC → platform chain (Windows: Microsoft YaHei, SimHei, SimSun, DengXian; macOS: PingFang SC, Songti SC, STHeiti; Linux: Noto Sans CJK SC, WenQuanYi Zen Hei / Micro Hei) → any other installed CJK font. System fonts are fallbacks only.
+- **Per-character glyph check**: before plotting, every character is checked against the matplotlib font charmap; missing glyphs first switch to fallback fonts, and if still missing the characters are listed explicitly and reported (`warnings` + stderr + `glyph_coverage` in the `.plot.json` manifest). `audit` prints a missing-glyph warning, `visual --strict` fails on missing glyphs, and `preview`/`manual` exports record `glyph_coverage` too. Tests regress a real missing-glyph model on Linux CI (`tests/test_fonts.py`) and verify the bundled font against all 6763 GB2312 hanzi and every built-in Chinese string.
+- **Exports do not depend on local fonts**: result SVG uses `svg.fonttype='path'` (text converted to paths) and PDF uses `pdf.fonttype=42` (embedded font subset); PNG keeps the requested pixels and DPI, so files open without garbling on machines without the font. Sketch `preview` SVG/HTML and `manual.html` are browser documents using a CSS font stack (Source Han Sans SC first, then platform CJK fonts) without embedded fonts; screenshots in a `manual` come directly from the real Vensim window.
+- **Typography rules**: the `default` / `plain` / `report` styles and the `1080p` / `2k` / `4k` presets share one type scale (scaled with canvas width: about 1.016× for 1080p@300dpi, 1.355× for 2K and 2.032× for 4K; title = body +1 pt, axis title = body 12 pt, tick 0.9×, legend/curve number 11 pt, panel label 0.95×, in-plot note 7.2×scale; all weights Regular, line spacing 1.25, `tight_layout` pad 0.4 in, inward ticks). The manifest records it under `typography`; the full table is in [APPEARANCE.md](skills/vensim-skill/references/APPEARANCE.md) and [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md) (Chinese). The 4K samples below were re-rendered with the bundled font: no clipping, no overlaps, no large blank areas.
+- **Vensim's own fonts**: `vensim-info` reports `font_diagnostics` read-only: Vensim bundled fonts (such as `VensimSansSC-*.otf` installed into `Windows\Fonts`), system CJK fonts, the `venple.ini` keys `DefaultFonts` / `GraphFonts` / `GraphLegendFonts` / `PrintFonts` / `DefaultVariableFace`, and the Wine registry `Fonts\Replacements` state. MDL word fonts are written by `build` as `Vensim Sans SC|12` (`sketch.font_family` / `font_size` can change them); Vensim custom graphs have no font field and must be set in Vensim Tools → Options, Fonts / Graphs tabs (official help). If controls such as `Select View` show boxes under Wine, map `MS Shell Dlg` / `Tahoma` etc. to `Vensim Sans SC` in `HKCU\Software\Wine\Fonts\Replacements` — this is a Wine-prefix setting, not needed on real Windows; the skill only reads it and never edits the registry. Details in [VENSIM_EDITIONS.md](skills/vensim-skill/references/VENSIM_EDITIONS.md) (Chinese).
 
 ## Version compatibility (Vensim 9 / 10 / 11)
 
@@ -130,7 +139,7 @@ Output size, style and axis range are selectable (`--size`, `--style`, `--xlabel
 
 Default and report use the Okabe–Ito colour-blind-safe palette; `plain` is all black with each curve numbered once (1, 2, 3 at the curve end or separation point, avoiding the legend, other curves and the frame); the legend picks a blank corner of the axes that touches no curve, or moves to the right of the axes when none fits; the y range is rounded to cover the data and the x range is the full model run; non-background pixels cover about 94% of the canvas (thresholds in [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md) (Chinese)).
 
-All three plots above, the phase plot, the small multiples and the structure diagrams below are generated at 4K (`--size 4k`, 3840×2160); the `goal` report flow defaults to 4K with the report style. Scenario comparison at 4K: [docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png).
+All three plots above, the phase plot, the small multiples and the structure diagrams below are generated at 4K (`--size 4k`, 3840×2160) and rendered with the bundled Source Han Sans SC Regular; the `goal` report flow defaults to 4K with the report style. Scenario comparison at 4K: [docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png).
 
 | Phase plot (4K, adaptive axes with a unit note when units differ, open start marker, direction arrows) | Small multiples (4K, `--plot-style grid --panel-labels`) |
 | --- | --- |
@@ -138,7 +147,7 @@ All three plots above, the phase plot, the small multiples and the structure dia
 
 Phase plots force equal axes only when both axes share the same unit; when the units differ (here `件/Month` against `件`) the axes fill the canvas adaptively and a unit note is drawn inside the top-right corner; see [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md) (Chinese).
 
-Structure diagrams: `preview` renders SVG/HTML/PNG from the MDL sketch geometry; PNG supports 1080p/2k/4K, `--view NAME` exports one view and `--view all` exports an overview of all views; shadow variables are written `<name>` without inner spaces. Text widths are estimated and differ slightly from Vensim. Left: `ev_adoption_zh` at `preview --size 4k` (3840×2160); right: `health_model` three-view overview at `preview --view all --size 2160x3840` after re-layout under the 2.10.0 rules (`visual --strict` passes on all three views).
+Structure diagrams: `preview` renders SVG/HTML/PNG from the MDL sketch geometry; PNG supports 1080p/2k/4K, `--view NAME` exports one view and `--view all` exports an overview of all views; shadow variables are written `<name>` without inner spaces. Text widths are estimated and differ slightly from Vensim. Left: `ev_adoption_zh` at `preview --size 4k` (3840×2160); right: `health_model` three-view overview at `preview --view all --size 2160x3840` after re-layout under the 2.11.0 rules (`visual --strict` passes on all three views).
 
 | ![EV adoption 4K structure diagram](docs/assets/ev_adoption_zh_4k.png) | ![health_model overview](docs/assets/health_overview_4k.png) |
 | --- | --- |
@@ -306,6 +315,7 @@ skills/vensim-skill/
 ├── assets/molecules/     standard structure templates (first-order decay, S-shaped diffusion, inventory control, third-order delay)
 ├── assets/procedures/    desktop procedure JSON (self-test, quick start)
 ├── assets/reference_models/  seven textbook models and their licences
+├── assets/fonts/         bundled Source Han Sans SC (SIL OFL 1.1), licence and provenance
 └── requirements/         optional dependencies and version floors
 tests/                    regression tests
 docs/                     development notes and README images
@@ -317,6 +327,7 @@ docs/                     development notes and README images
 - Agreement between the two Python backends does not prove agreement with Vensim.
 - PySD cannot parse some older official examples or models with arrays.
 - Text widths and wrapping are estimates; Vensim has the final say on appearance.
+- Result SVG/PDF files carry their glyphs; sketch preview SVG/HTML and `manual.html` are browser documents that rely on CJK fonts on the viewing machine (CSS fallback stack) and do not embed fonts.
 - Without Vensim installed you can deliver the MDL and the check report only, and must state that it was not verified in Vensim; native Vensim result graphs and Check Model / Units Check need a machine with Vensim.
 - The command script (`.cmd`) written by `vensim-script` runs only in Vensim DSS, and `.cin` changes files are not supported in PLE or PLE Plus (Ventana documentation); on those editions use `graph` / `plot-data` instead.
 - The real window driver behind `capture`/`manual`/`vensim-selftest` is a Windows implementation; this repository's test environment has no Vensim, so real-machine behaviour (window responses, screenshot content) must be verified with `vensim-selftest` on the target machine; on CI hosts without an interactive desktop the screenshot may be all black or uniform, which `vensim-selftest` reports honestly.

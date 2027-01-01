@@ -114,9 +114,61 @@ Vensim 官方说明：视图像书的各页，每个视图讲模型的一部分�
 
 未知的键会直接报错。
 
+## 字体与排版规范
+
+### 字体来源与回退
+
+| 顺序 | 字体 | 说明 |
+| --- | --- | --- |
+| 1（默认） | **Source Han Sans SC Regular**（思源黑体简体） | 随技能分发：`assets/fonts/SourceHanSansSC-Regular.otf`（SIL OFL 1.1，Adobe 官方 Release 2.005R，SHA-256 与覆盖统计见 [assets/fonts/README.md](../assets/fonts/README.md)）。自带拉丁字形，中西文同一字体、同一基线；只用 Regular 一个字重。 |
+| 2（Windows 后备） | Microsoft YaHei、SimHei、SimSun、DengXian | 内置字体缺失或某个字符缺字时按序逐字回退 |
+| 2（macOS 后备） | PingFang SC、Songti SC、STHeiti | 同上 |
+| 2（Linux 后备） | Noto Sans CJK SC、WenQuanYi Zen Hei、WenQuanYi Micro Hei | 同上 |
+| 3（兜底） | 其它已安装的 CJK 字体 | 排除 Last Resort / Unifont / Symbola / 彩色 emoji 这类占位或非文字字体 |
+
+- 每次出图前用 matplotlib 的字体字符表（`FT2Font.get_charmap`）**逐字符**检查正文、轴标题、刻度标签、图例、情景名、标题与图内注释（含 `--xlabel/--ylabel/--title`）。
+- 缺字时先按上表换字体；仍缺字就明确列出缺的字符并报警：`font_settings` 发 `UserWarning` 并写 stderr；`audit` 打印 `WARNING 字形覆盖: 字体缺少以下字形…`；`visual --strict` 判不通过（各视图记录 `glyph_missing`，报告含 `font_coverage`）；绘图/预览/手册导出把缺字写入清单的 `glyph_coverage`（`missing_chars`、`warning`）。
+- 结果图导出：SVG 用 `svg.fonttype='path'` 把文字转成路径，PDF 用 `pdf.fonttype=42` 嵌入字体子集，PNG 按指定像素与 DPI 输出——没装该字体的机器打开也不乱码。
+- 草图 `preview` 的 SVG/HTML 与 `manual.html` 是浏览器文档：CSS 字体栈为 `"Source Han Sans SC","Noto Sans CJK SC","PingFang SC","Microsoft YaHei","SimHei",sans-serif`，不含嵌入字体，依赖查看机器的中文字体；`manual` 的截图直接来自真实 Vensim 窗口。
+
+### 样式 × 尺寸的字号与版式（`typography_spec`，写入 `.plot.json` 的 `typography`）
+
+三种样式 `default` / `plain` / `report` 共用同一套字号比例，只有配色、线宽、编号开关与标记大小不同；字号随画布宽度相对 6.3 in 等比缩放（`scale = 宽 / 6.3 in`，0.6–4.0 封顶）：1080p@300dpi（6.4 in）1.0159 倍、2K（8.533 in）1.3545 倍、4K（12.8 in）2.0317 倍，默认尺寸（不写 `--size`，6.3 in）1.0 倍。
+
+| 元素 | 字号（pt） | 默认 @scale=1 | 1080p | 2K | 4K | 字重 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 标题（`--title` / suptitle） | 正文 + 1 | 13.0 | 13.19 | 17.25 | 25.38 | Regular |
+| 轴标题（xlabel / ylabel） | 正文字号 | 12.0 | 12.19 | 16.25 | 24.38 | Regular |
+| 刻度标签 | 正文 × 0.9 | 10.8 | 10.97 | 14.63 | 21.94 | Regular |
+| 图例 / 曲线编号 | `legend_font_size` | 11.0 | 11.18 | 14.90 | 22.35 | Regular |
+| 面板编号 `(a)(b)` | 正文 × 0.95 | 11.4 | 11.58 | 15.44 | 23.16 | Regular |
+| 图内注释（相位图量纲提示） | max(7.0, 7.2 × scale) | 7.2 | 7.31 | 9.75 | 14.63 | Regular |
+
+| 版式项 | 规范 |
+| --- | --- |
+| 字重 | 全部 Regular（不内置 Bold 字重，标题用 +1 pt 区分；省下约 17 MB） |
+| 行距 | 多行文字 1.25 倍行高；图内默认不折行，轴标题单行 |
+| 边距 | `tight_layout(pad=0.4 in)`；图例与坐标区净距 6 px；非背景像素包围盒 ≥ 画布宽 90%、高 85%、面积 75%（小多图 78%，相位图 75%） |
+| 刻度与边框 | 刻度朝内，长度 3.5×scale pt，刻度文字与轴间距 4×scale pt；边框 0.8×scale pt；无网格 |
+| 中西文混排 | 同一字体同一基线（不混用 Times / DejaVu）；负号用 ASCII hyphen（`axes.unicode_minus=False`）；数字刻度不用偏移量和科学计数 |
+| 样式差异 | `default`：Okabe–Ito 配色 + 曲线编号，线宽 1.3，标记 7；`plain`：全黑 + 4 种线型 + 曲线编号；`report`：Okabe–Ito、线宽 1.6、标记 6、无编号、图例 11 pt |
+| 单栏可读性 | 画布缩到 3.5 in（1/4 页宽）时最小有效字号 ≥ 6.0 pt（`effective_font_points` 写入清单） |
+
+### Vensim 自身的字体（只读调查，不改 Vensim 文件）
+
+| 用途 | 来源与设置 | skill 能否控制 |
+| --- | --- | --- |
+| 草图变量/阀门/注释文字 | MDL 词对象记录 `n,id,name,x,y,w,h,sh,bits,hid,hasf,tpos,bw,nav1,nav2,box,fill,font` 的 `font` 字段（`hasf` 位决定是否覆盖默认；官方帮助 Sketch Object Detail `24305.htm`）；默认字面来自 Vensim 的 Default Fonts / `DefaultVariableFace`；右键变量 Word Options 对话框可改（`23010.htm`），底部工具栏可改字号/粗体（`20135.htm`） | **能**：`build` 的 `sketch.font_family`（默认 `Vensim Sans SC`）与 `font_size`（默认 12），`layout` 保持原字段 |
+| 图表标题与刻度 | 自定义图（`.vgd`）**没有**字体字段，必须在 Vensim Tools → Options 的 **Fonts** / **Graphs** 页设置（官方帮助 `24165.htm`、`24180.htm`）；`venple.ini` 的 `GraphFonts`（标题 48、刻度 16…）、`GraphLegendFonts`、`PrintFonts`、`DefaultFonts`、`DefaultFont2` 由 Vensim 自己读写（本机 Wine 实测的默认值） | 只读诊断（`vensim-info` 的 `font_diagnostics`），不代改 `venple.ini` |
+| 界面控件（菜单、对话框、`Select View`） | Windows 用系统界面字体；Wine 的 wxWidgets 控件（MS Shell Dlg / Tahoma）缺中文字形时显示方块，需在 Wine 注册表 `HKCU\Software\Wine\Fonts\Replacements` 把 `MS Shell Dlg`、`MS Shell Dlg 2`、`Tahoma`、`Microsoft Sans Serif`、`Arial`、`Segoe UI` 映射到 `Vensim Sans SC` | 只读检测是否已配置；**不改用户注册表**（Wine 前缀级设置，真实 Windows 不需要） |
+| Vensim 自带字体 | 安装包把 `VensimSansSC-Regular.otf` / `VensimSansSC-Bold.otf`、`VensimSans`、`VensimSerif` 等装进 `Windows\Fonts` | 只读列出（`vensim-info`） |
+
+`vensim-info` 的 `font_diagnostics` 字段：`vensim_bundled_fonts`、`system_cjk_fonts`、`wine_font_replacements`（是否 Wine、是否已配置、映射表）、`venple_ini.font_keys` 与 `sketch_default_slot` / `graph_title_slot` / `graph_tick_slot`、`skill_defaults`、`controllable_by_skill`、`official_basis`、`wine_note`。真实 Windows 上若 Vensim 界面或图表出现乱码，按官方帮助在 Tools → Options 的 Fonts / Graphs 页选择中文字体（Vensim 自带 Vensim Sans SC，或系统的微软雅黑等）；不要照搬 Wine 的注册表做法。
+
 ## 交付前检查
 
 1. `visual --strict` 通过：无交叉、无压字、无文字重叠、无过短箭头、无极性符号拥挤/压线、`<Time>` 预留区空着、云图标能显示。
 2. `audit` 不再出现 `Vensim 11 渲染风险` 警告（`legacy_arc_arrows` 为空）。旧模型里 `shape=1` 的非共线单控制点圆弧在 Vensim 11.1.0 默认草图渲染器下会被画成横穿画布的长直线；`layout`（默认 `arrow_encoding=polyline`）会把这些箭头改写为 `shape=3` 折线。若必须保留 `shape=1`（`--arrow-encoding arc`），在 Vensim 11 中用 View → Compatible graphics 或 `venple.ini` 的 `[vensim] Renderer=1` 查看。
 3. 用 Vensim 打开输出文件，逐个视图查看，运行 Check Model 和 Units Check。
 4. 结构图从 Vensim 导出。`preview` 生成的 SVG/HTML/PNG 用的是估算字宽，只用来定位问题和交付前的结构示意，不能替代 Vensim 原生导出的结构图。
+5. 字形覆盖：`audit` 不应出现 `字形覆盖` 缺字警告，`visual --strict` 因 `glyph_missing` 不通过时，换成内置思源黑体覆盖的字或在 `font_family` 里指定含这些字的字体。

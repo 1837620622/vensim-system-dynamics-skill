@@ -185,6 +185,24 @@ of the Vensim configurations”，即各版本都没有内置的模型规模上�
 - **缩放与 DPI**：草图头 `$` 行 `ppix,ppiy,zoom,tf` 写 `96,96,5,0`：Vensim 11.1.0 中 zoom=5 表示 fit to screen（实测 inventory 填满窗口 394%），ppix/ppiy=96 对应本机 DPI；官方 `teacup.mdl` 用 72 ppi 在 11.1.0 默认打开 Zoom Level 6%。Vensim 10 是否同样按 96 ppi/zoom=5 处理未在本环境复验（官方 Sketch Format 文档对该字段的说明一致）。
 - **兼容边界**：`shape=3` Polyline Arrow 与 `V300` 是 Vensim 5 起就有的官方格式（`24305.htm`），按官方文档 Vensim 9/10 同样解析；**本环境只有 Vensim 11.1.0 真机，Vensim 9/10 未实跑**，文档与报告里不得写成 10 实测通过。
 
+### 字体实测与官方帮助（Vensim PLE 11.1.0，Wine 11.23；真实 Windows 桌面未验证）
+
+**三类字体来源（只读调查，不改 Vensim 程序文件）**
+
+| 用途 | 来源 | 官方帮助 / 实测 |
+| --- | --- | --- |
+| 草图变量、阀门、注释文字 | MDL 词对象记录 `n,id,name,x,y,w,h,sh,bits,hid,hasf,tpos,bw,nav1,nav2,box,fill,font` 的 `font` 字段（`hasf` 位 1–6 决定是否覆盖框色/字色/填充/字号/字形属性/字体名）；默认字面来自 Vensim 的 Default Fonts / `DefaultVariableFace` | `Vensim.chm` 24305.htm Sketch Object Detail、23010.htm Variable Word Options（右键变量可改 face/size/attributes/color）、20135.htm 底部工具栏 Font/Font size/Bold、20280.htm 注释字体对话框 |
+| 图表标题、刻度与图例 | `venple.ini [vensim]` 的 `GraphFonts`（本机实测 `Vensim Sans|48|…, Vensim Sans|16|…, Vensim Sans|12|…`）、`GraphLegendFonts`、`PrintFonts`；自定义图 `.vgd` **没有**字体字段 | 24165.htm Fonts（"Custom Graphs … do not have a direct mechanism for specifying fonts and those must be specified here"）、24180.htm Graphs（Fonts 选择图内默认字体）；`venple.ini` 实测键值 |
+| 界面控件（菜单、对话框、`Select View`） | Windows 系统界面字体；Wine 下 wxWidgets 用 `MS Shell Dlg`/`Tahoma`，缺中文字形时显示方块 | Wine 实测：在 Wine 注册表 `HKCU\Software\Wine\Fonts\Replacements` 把 `MS Shell Dlg`、`MS Shell Dlg 2`、`Tahoma`、`Microsoft Sans Serif`、`Arial`、`Segoe UI` 映射到 `Vensim Sans SC` 后 `Select View` 等中文正常；**这是 Wine 前缀级配置，真实 Windows 不需要**，skill 只读检测（`vensim-info` 的 `font_diagnostics.wine_font_replacements`），不改注册表 |
+
+**其他实测事实**
+
+- Vensim 安装包把字体装进 `Windows\Fonts`（本机 Wine 前缀实测 26 个 `Vensim*` 文件）：`VensimSansSC-Regular.otf`（9,142,168 字节）、`VensimSansSC-Bold.otf`（9,401,580 字节）、`VensimSansHK/JP/KR/TC-Regular.otf`（带 Bold）、`VensimSans-Regular.ttf`（+ Italic/Bold/ExtraBold 等）、`VensimSansMono-Regular.otf`、`VensimSerif.otf`（+ Italic/Bold）以及 Arabic/Tamil/Thai/Bengali/Kufi 变体。中文草图默认用的就是 `Vensim Sans SC`。
+- `venple.ini` 实测字体键：`DefaultFonts=Courier New|10||0-0-0,Vensim Sans|12||0-0-0,Vensim Serif|7||0-0-0,Vensim Sans|9||0-0-0,`、`DefaultFont2=Vensim Sans|9||0-0-0,Vensim Sans Mono|10||0-0-0,`、`DefaultVariableFace=Vensim Sans,,,`、`GraphFonts=Vensim Sans|48||0-0-0,Vensim Sans|16||0-0-0,Vensim Sans|12||0-0-0,`、`GraphLegendFonts=Vensim Sans|12…`、`PrintFonts=Vensim Sans|8…`。这些由 Vensim 自己读写，skill 只读解析（`read_venple_ini`），不代改。
+- 应用界面字体语法 `|font name|font size|font attributes|red-green-blue|`（B/I/U/S 属性）见 24715.htm Font；Venapp 可用 `SCREENFONT` 设默认字体（24555.htm）。
+- **skill 能控制与不能控制**：`build` 写 `.mdl` 时词对象默认 `font=Vensim Sans SC|12`（建模 JSON `sketch.font_family` / `font_size` 可改），`layout` 保持原 `font` 字段；图表字体与界面字体不由 `.mdl` 决定，须在 Vensim Tools → Options 的 Fonts / Graphs 页设置（官方帮助）。`vensim-info` 的 `font_diagnostics` 只读输出 Vensim 自带字体、系统 CJK 字体、`venple.ini` 字体键解析、Wine 字体替换状态与官方依据。
+- **真实 Windows 上若出现乱码**：按官方帮助在 Vensim Tools → Options 的 Fonts（文本/工具默认字体）与 Graphs（图表字体）页选择含中文字形的字体（Vensim 自带 Vensim Sans SC，或系统的微软雅黑等），草图文字可在变量 Word Options 或底部工具栏改字体；不要照搬 Wine 的注册表做法（真实 Windows 桌面未验证）。
+
 ## 来源链接
 
 - Comparison Chart: <https://vensim.com/comparison-chart-for-vensim-configurations/>

@@ -1,4 +1,4 @@
-"""在既有 SFD 骨架上优化节点位置和原生单控制点圆弧。"""
+"""在既有 SFD 骨架上优化节点位置和原生单控制点圆弧/直线箭头。"""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def positioned_view(view, positions):
 
 
 def route_view(lines, view, positions, config):
-    """为可重布线的信息箭头选择柔和圆弧（与 natural 相同的 k 规则与约束）。"""
+    """按自然路由规则重选每条信息箭头用直线还是圆弧（与 natural 相同的规则）。"""
     from arc_routing import route_arcs
     from vensim_autolayout import (
         _is_information_arrow,
@@ -172,7 +172,7 @@ def nudge_positions(view, movable, config, max_moves=6):
     positions: dict[int, tuple[int, int]] = {}
     current = measure_view(view, clearance)
     for _ in range(max_moves):
-        key = quality_key(current)[:4]
+        key = quality_key(current)[:5]
         if not any(key):
             break
         trial_view = positioned_view(view, positions)
@@ -189,7 +189,7 @@ def nudge_positions(view, movable, config, max_moves=6):
                     metrics = measure_view(
                         positioned_view(view, {**positions, oid: point}), clearance
                     )
-                    new = quality_key(metrics)[:4]
+                    new = quality_key(metrics)[:5]
                     if new != key and all(a <= b for a, b in zip(new, key, strict=True)):
                         if best is None or (new, radius) < (best[0], best[1]):
                             best = (new, radius, oid, point, metrics)
@@ -260,9 +260,9 @@ def optimize_view(lines, view, config, route=True):
     best = min(
         evaluated,
         key=lambda row: (
-            row[0][:4],
+            row[0][:5],
             row[1] != "nudge",
-            row[0][4:-1],
+            row[0][5:-1],
             row[1] == "original",
             row[0][-1],
         ),

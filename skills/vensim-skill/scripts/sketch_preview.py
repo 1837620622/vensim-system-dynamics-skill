@@ -18,6 +18,7 @@ from sketch_geometry import (
     is_cloud_candidate,
     measure_view,
     pipe_endpoint_ids,
+    polarity_spot,
     shown,
     time_label_box,
     time_label_owners,
@@ -34,38 +35,8 @@ def _color(value, default="#000000"):
 
 
 def _polarity_spot(path, boxes, back=16.0, offset=9.0, pipes=()):
-    """极性符号的位置：从箭头末端沿线往回约 16px，再向一侧偏 9px。
-
-    两侧都试，选不压文字框、离管道至少 7px 的一侧；都不行时取左侧。
-    """
-    walked, i = 0.0, len(path) - 1
-    while i > 0 and walked + math.dist(path[i], path[i - 1]) < back:
-        walked += math.dist(path[i], path[i - 1])
-        i -= 1
-    if i == 0:
-        ax, ay = path[0]
-    else:
-        (x1, y1), (x2, y2) = path[i - 1], path[i]
-        t = (back - walked) / (math.dist(path[i], path[i - 1]) or 1.0)
-        ax, ay = x2 + (x1 - x2) * t, y2 + (y1 - y2) * t
-    ex, ey = path[-1]
-    length = math.hypot(ex - ax, ey - ay) or 1.0
-    nx, ny = -(ey - ay) / length, (ex - ax) / length
-    sides = [(ax + nx * offset, ay + ny * offset), (ax - nx * offset, ay - ny * offset)]
-    for x, y in sides:
-        if not any(r[0] <= x <= r[2] and r[1] <= y <= r[3] for r in boxes) and all(
-            _point_segment_distance((x, y), a, b) >= 7 for a, b in pipes
-        ):
-            return x, y
-    return sides[0]
-
-
-def _point_segment_distance(point, a, b):
-    (px, py), (ax, ay), (bx, by) = point, a, b
-    dx, dy = bx - ax, by - ay
-    t = ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy or 1.0)
-    t = max(0.0, min(1.0, t))
-    return math.hypot(px - ax - t * dx, py - ay - t * dy)
+    """极性符号的位置；实现在 sketch_geometry，供预览与布局检查共用。"""
+    return polarity_spot(path, boxes, pipes=pipes, back=back, offset=offset)
 
 
 def _cloud_points(x, y, w, h):

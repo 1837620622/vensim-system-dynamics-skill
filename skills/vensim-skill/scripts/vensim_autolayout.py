@@ -35,6 +35,7 @@ from sketch_geometry import (  # noqa: F401
     CHECK_CLEARANCE,
     arc_polyline_points,
     arrow_path,
+    is_straight_control,
     measure_view,
     polyline_arc_control,
     quality_key,
@@ -584,7 +585,7 @@ def update_arrow_line(
     if preset != "preserve":
         fields[8] = str(_safe_int(fields[8]) | 1)  # 官方 hasf 第一位启用箭头自定义颜色。
         fields[11] = str(arrow_color)
-    # 末字段为 np（中间点个数）。默认把圆弧写成 shape=3 折线，兼容 Vensim 11。
+    # 末字段为 np（中间点个数）。
     old_count = _safe_int(fields[-1])
     suffix_offset = 0
     for match in list(_POINT_RE.finditer(tail))[:old_count]:
@@ -593,18 +594,29 @@ def update_arrow_line(
             suffix_offset += 1
     sampled = None
     encoding = (config or {}).get("arrow_encoding", "polyline")
-    if encoding == "polyline" and source is not None and target is not None:
-        sampled = arc_polyline_points(
-            (source.x, source.y), point, (target.x, target.y), source, target
-        )
-    if sampled:
-        fields[4] = "3"  # 官方 shape：3 = Polyline Arrow
-        fields[-1] = str(len(sampled))
-        geometry = format_points(sampled)
-    else:
-        fields[4] = "1"  # 普通 Arrow + 控制点 = 原生圆弧
+    # 直线箭头写成官方 shape=0（无控制点）：Vensim 11.1.0 默认渲染器实测干净，
+    # 且 Vensim 自己另存时就是把共线/直线箭头规范成 shape=0,1|(0,0)|。
+    if (
+        source is not None
+        and target is not None
+        and is_straight_control((source.x, source.y), point, (target.x, target.y))
+    ):
+        fields[4] = "0"
         fields[-1] = "1"
-        geometry = format_points([point])
+        geometry = "(0,0)|"
+    else:
+        if encoding == "polyline" and source is not None and target is not None:
+            sampled = arc_polyline_points(
+                (source.x, source.y), point, (target.x, target.y), source, target
+            )
+        if sampled:
+            fields[4] = "3"  # 官方 shape：3 = Polyline Arrow
+            fields[-1] = str(len(sampled))
+            geometry = format_points(sampled)
+        else:
+            fields[4] = "1"  # 普通 Arrow + 控制点 = 原生圆弧
+            fields[-1] = "1"
+            geometry = format_points([point])
     return ",".join(fields) + "|" + geometry + tail[suffix_offset:] + ending
 
 
@@ -747,7 +759,8 @@ def command_audit(path: Path) -> int:
         print(
             f"VIEW {view.name}: 断链 {len(metrics['broken_arrows'])}，入影子变量 {len(metrics['shadow_inputs'])}，"
             f"文字重叠 {len(metrics['node_overlaps'])}，穿字 {len(metrics['arrow_node_collisions'])}，"
-            f"交叉 {len(metrics['arrow_crossings']) + len(metrics['flow_crossings'])}"
+            f"交叉 {len(metrics['arrow_crossings']) + len(metrics['flow_crossings'])}，"
+            f"极性符号冲突 {len(metrics.get('polarity_conflicts', []))}"
         )
         for arrow in view.arrows:
             if arrow.is_physical_flow:
@@ -778,6 +791,22 @@ def command_audit(path: Path) -> int:
                 "Vensim 11.1.0 默认草图渲染器会画成飞线；运行 layout 改写为 shape=3 折线"
                 "（默认 arrow_encoding=polyline），或在 View 菜单开启 Compatible graphics"
             )
+        for conflict in metrics.get("polarity_conflicts", []):
+            if conflict["kind"] == "gap":
+                a, b = conflict["arrows"]
+                print(f"  WARNING 极性符号拥挤: 箭头 {a} 与 {b} 的 +/- 相距 {conflict['gap']}px")
+            elif conflict["kind"] == "text":
+                print(
+                    f"  WARNING 极性符号压字: 箭头 {conflict['arrow']} 压到对象 {conflict['object']}"
+                )
+            elif conflict["kind"] == "pipe":
+                print(
+                    f"  WARNING 极性符号压管道: 箭头 {conflict['arrow']} 压到管道 {conflict['pipe']}"
+                )
+            else:
+                print(
+                    f"  WARNING 极性符号压线: 箭头 {conflict['arrow']} 压到箭头 {conflict['line']}"
+                )
         for item in metrics["duplicate_defined"]:
             print(f"  ERROR 同一 View 重复 Defined: {item['variable']}，对象 {item['ids']}")
     for line in view_advice(views):
@@ -1074,7 +1103,7 @@ def command_layout(
 
     def severity(metrics):
         key = quality_key(metrics)
-        return key[0], key[3], key[1] + key[2]
+        return key[0], key[3], key[1] + key[2] + key[4]
 
     def minor(view, metrics):
         """没有交叉、文字问题很少（约每 20 条连线不超过 1 处）：保留作者的版面。"""
@@ -1120,7 +1149,7 @@ def command_layout(
         rebuilt_lines = lines[:]
         rebuilt, extra = natural(rebuilt_lines, view)
         # natural 按更严的生成标准自检；缺陷不多于 refine 时采用整体重建
-        if sum(rebuilt["quality"][:4]) <= sum(quality_key(refined["after"])[:4]):
+        if sum(rebuilt["quality"][:5]) <= sum(quality_key(refined["after"])[:5]):
             lines[:] = rebuilt_lines
             accept_natural(view, rebuilt, extra)
             return rebuilt
@@ -1215,6 +1244,7 @@ def command_layout(
                         "node_overlaps",
                         "short_arrows",
                         "time_label_conflicts",
+                        "polarity_conflicts",
                     )
                     if item["after"][key]
                 },

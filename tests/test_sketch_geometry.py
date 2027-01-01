@@ -406,3 +406,149 @@ def test_layout_default_polyline_and_arrow_encoding_config(tmp_path):
     assert record2[4] == "1"
     with pytest.raises(ValueError, match="arrow_encoding"):
         validate_config({"arrow_encoding": "svg"})
+
+
+# ---------------------------------------------------------------------------
+# 直 / 弯箭头的自然路由规则
+# ---------------------------------------------------------------------------
+
+
+def _route(text):
+    from arc_routing import route_arcs
+    from vensim_autolayout import _is_information_arrow
+
+    view = parse_views(text.splitlines(keepends=True))[0]
+    routeable = [a for a in view.arrows if _is_information_arrow(a, view.objects)]
+    return view, route_arcs(view, routeable)
+
+
+def test_free_short_arrow_stays_straight():
+    text = sketch(
+        [node(1, "A", 100, 100), node(2, "B", 330, 100)],
+        ["1,3,1,2,0,0,43,0,0,65,0,-1--1--1,,1|(0,0)|"],
+    )
+    _view, chosen = _route(text)
+    assert chosen[3][1] == 0.0
+    control = chosen[3][0]
+    assert control == (215, 100)  # 直线中点在两端连线上
+
+
+def test_obstacle_in_straight_path_is_avoided_by_minimal_curve():
+    from arc_routing import arc_ratio
+
+    text = sketch(
+        [node(1, "A", 100, 100), node(2, "B", 330, 100), node(3, "挡", 215, 100)],
+        ["1,4,1,2,0,0,43,0,0,65,0,-1--1--1,,1|(0,0)|"],
+    )
+    view, chosen = _route(text)
+    control, k = chosen[4]
+    assert k != 0.0
+    assert 0.04 <= abs(k) <= 0.18
+    from sketch_geometry import arrow_path, box, path_hits_box
+
+    path = arrow_path(view, view.arrows[0], control)
+    assert not path_hits_box(path, box(view.objects[3]))
+    assert abs(arc_ratio(view.objects[1], view.objects[2], control)) <= 0.18
+
+
+def test_bidirectional_parallel_arrows_bow_to_opposite_sides():
+    from sketch_geometry import arrow_path, paths_cross
+
+    text = sketch(
+        [node(1, "A", 100, 100), node(2, "B", 330, 100)],
+        [
+            "1,3,1,2,0,0,43,0,0,65,0,-1--1--1,,1|(0,0)|",
+            "1,4,2,1,0,0,45,0,0,65,0,-1--1--1,,1|(0,0)|",
+        ],
+    )
+    view, chosen = _route(text)
+    (c1, k1), (c2, k2) = chosen[3], chosen[4]
+    assert k1 != 0.0 and k2 != 0.0
+    # 两个控制点分别在中线两侧
+    assert (c1[1] - 100) * (c2[1] - 100) < 0
+    assert not paths_cross(
+        arrow_path(view, view.arrows[0], c1), arrow_path(view, view.arrows[1], c2)
+    )
+
+
+def test_long_cross_region_connection_gets_only_a_slight_capped_arc():
+    text = sketch(
+        [node(1, "A", 100, 100), node(2, "B", 600, 100)],
+        ["1,3,1,2,0,0,43,0,0,65,0,-1--1--1,,1|(0,0)|"],
+    )
+    _view, chosen = _route(text)
+    control, k = chosen[3]
+    assert 0.0 < abs(k) <= 0.08
+    sagitta = abs(control[1] - 100)
+    assert sagitta <= 30  # 拱高封顶，不画夸张大弧
+
+
+def test_straight_arrow_written_as_official_shape0_and_vensim_saves_same(tmp_path):
+    from vensim_autolayout import split_arrow_record, update_arrow_line
+
+    text = sketch(
+        [node(1, "A", 100, 100), node(2, "B", 300, 100)],
+        ["1,3,1,2,1,0,43,0,0,65,0,-1--1--1,,1|(200,60)|"],
+    )
+    view = parse_views(text.splitlines(keepends=True))[0]
+    line = next(ln for ln in text.splitlines(True) if ln.startswith("1,"))
+    straight = update_arrow_line(
+        line, (200, 100), {"style": "monochrome"}, view.objects[1], view.objects[2]
+    )
+    fields, tail = split_arrow_record(straight.strip())
+    assert fields[4] == "0" and fields[-1] == "1"
+    assert tail == "(0,0)|"  # 官方直线箭头记录；Vensim 另存写回同一形式
+    # 读回后仍是直线（路径不因占位点 (0,0) 弯折）
+    from sketch_geometry import arrow_path
+
+    parsed = parse_views(
+        sketch([node(1, "A", 100, 100), node(2, "B", 300, 100)], [straight.strip()]).splitlines(
+            keepends=True
+        )
+    )[0]
+    assert parsed.arrows[0].shape == 0
+    path = arrow_path(parsed, parsed.arrows[0])
+    assert path == [(135.0, 100.0), (265.0, 100.0)]
+
+
+def test_polarity_conflicts_report_crowded_signs_and_clean_layout_has_none():
+    crowded = sketch(
+        [node(1, "A", 100, 80), node(2, "B", 100, 120), node(3, "T", 300, 100)],
+        [
+            "1,5,1,3,0,0,43,0,0,65,0,-1--1--1,,1|(0,0)|",
+            "1,6,2,3,0,0,43,0,0,65,0,-1--1--1,,1|(0,0)|",
+        ],
+    )
+    metrics = measure_view(parse_views(crowded.splitlines(keepends=True))[0])
+    assert len(metrics["polarity_marks"]) == 2
+    kinds = {row["kind"] for row in metrics["polarity_conflicts"]}
+    assert "gap" in kinds
+    from sketch_geometry import quality_key, quality_pass
+
+    assert not quality_pass(metrics)
+    assert quality_key(metrics)[4] == len(metrics["polarity_conflicts"])
+
+    clear = sketch(
+        [node(1, "A", 100, 40), node(2, "B", 100, 160), node(3, "T", 300, 100)],
+        [
+            "1,5,1,3,0,0,43,0,0,65,0,-1--1--1,,1|(0,0)|",
+            "1,6,2,3,0,0,43,0,0,65,0,-1--1--1,,1|(0,0)|",
+        ],
+    )
+    assert measure_view(parse_views(clear.splitlines(keepends=True))[0])["polarity_conflicts"] == []
+
+
+def test_attached_flow_label_box_uses_real_text_width():
+    from sketch_geometry import box
+
+    # 官方 health_model 的 Rate C1 to C2：记录半宽 20，单行 14 字符按 font 10 约 77px 宽
+    label = "10,13,Rate C1 to C2,400,320,20,13,40,131,0,8,-1,0,0,0,-1--1--1,0-0-0,|10||0-0-0"
+    view = parse_views(sketch([label], []).splitlines(keepends=True))[0]
+    obj = view.objects[13]
+    assert obj.font == 10
+    rect = box(obj)
+    assert rect[2] - rect[0] >= 70
+    # 中文短流量名（2 字 24px）不超过记录半宽 30，框不变
+    short = sketch(["10,4,补货,130,100,30,12,40,131,0,0,-1,0,0,0"], [])
+    cn = parse_views(short.splitlines(keepends=True))[0].objects[4]
+    assert box(cn) == (100.0, 88.0, 160.0, 112.0)

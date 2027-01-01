@@ -9,8 +9,9 @@
      按计算顺序分层并紧凑装箱；
   4. 模拟退火在初始拓扑附近做局部调整（移动、交换、流量名翻面、整行平移），
      代价包含交叉、穿管、穿字、重叠、小夹角、过短箭头、<Time> 预留区与偏离；
-  5. 信息箭头统一柔和圆弧（见 arc_routing），回路标记放回所在回路中间，
-     最后用 visual 同口径几何验收。
+  5. 信息箭头按自然路由规则选直/弯（见 arc_routing）：默认直线，反馈回路、
+     平行边、避障与跨区域长连线才用圆弧；回路标记放回回路中间，最后用
+     visual 同口径几何验收（含极性符号间距/压线检查）。
 
 只改坐标、存量/云的显示尺寸、云图标代码和箭头控制点；方程区逐字节保留。
 split_shadows（默认开启）时，结构上不可平面的交叉用影子消除：复制已有变量
@@ -30,6 +31,7 @@ from collections import Counter, defaultdict
 from arc_routing import arc_ratio, route_arcs
 from sketch_geometry import (
     LAYOUT_CLEARANCE,
+    MIN_VISIBLE_ARROW,
     NATIVE_CLOUD_CODE,
     PREFERRED_ARROW,
     TIME_LABEL_HALF_HEIGHT,
@@ -1823,6 +1825,9 @@ def _natural_plan_once(lines, view, config, exclude=frozenset()):
         w, h = sizes.get(oid, (abs(obj.w), half_height(obj)))
         if obj.kind == 10 and obj.is_shadow:
             w += SHADOW_MARGIN
+        if obj.kind == 10 and obj.attached_to_valve and obj.name:
+            # 流量名单行写出，按字号估算的字宽可能超过记录半宽，裁边与避让按真实宽度算。
+            w = max(w, text_width(obj.name.strip('"'), getattr(obj, "font", 12)) / 2)
         return (float(w), float(h))
 
     # 尺寸覆盖全部对象：隐藏的链成员仍需参与骨架间距计算，但不进入代价场景。
@@ -2317,8 +2322,9 @@ def _natural_plan_once(lines, view, config, exclude=frozenset()):
                 pipe_points,
                 shifted,
             )
-        # 生成阶段按更宽的净距与箭头长度验收，交付时再用标准检查复核
-        metrics = measure_view(final_view, LAYOUT_CLEARANCE, PREFERRED_ARROW)
+        # 生成阶段按更宽的净距验收；可见长度按与交付检查一致的下限，短直连不再
+        # 被当作缺陷（退火里仍有 PREFERRED_ARROW 的舒展长度激励）。
+        metrics = measure_view(final_view, LAYOUT_CLEARANCE, MIN_VISIBLE_ARROW)
         # 新建模型的初始行序只是生成器的排列，没有作者意图，行序由连线长短决定
         metrics["marker_outside"] = sum(sc.marker_outside(n) for n in range(len(sc.markers)))
         metrics["row_inversions"] = (
@@ -2859,14 +2865,14 @@ def selection_key(metrics):
     越少，人工摆放的“成行成列”感越强。
     """
     key = quality_key(metrics)
-    total = key[1] + key[2] + key[3]
+    total = key[1] + key[2] + key[3] + key[4]
     return (
         key[0],
         total,
-        *key[1:4],
+        *key[1:5],
         round(
-            key[4]
-            + 0.6 * key[5]
+            key[5]
+            + 0.6 * key[6]
             + 6.0 * metrics.get("alignment_lines", 0)
             + ROW_ORDER_PENALTY * metrics.get("row_inversions", 0)
             + MARKER_OUT_PENALTY * metrics.get("marker_outside", 0),
@@ -3047,6 +3053,12 @@ def _defect_arrows(metrics):
     for row in metrics.get("time_label_conflicts", []):
         if "arrow" in row:
             involvement[row["arrow"]] += 1
+    for row in metrics.get("polarity_conflicts", []):
+        if "arrows" in row:
+            for arrow in row["arrows"]:
+                involvement[arrow] += 2
+        elif "arrow" in row:
+            involvement[row["arrow"]] += 2
     return involvement
 
 
@@ -3490,6 +3502,7 @@ def arc_summary(plan, view):
     return {
         "arrows": len(ratios),
         "curved": len(curved),
+        "straight": len(ratios) - len(curved),
         "mean_abs_ratio": round(sum(curved) / len(curved), 3) if curved else 0.0,
         "max_abs_ratio": round(max(ratios), 3) if ratios else 0.0,
     }

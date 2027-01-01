@@ -29,6 +29,11 @@ TIME_LABEL_HALF_HEIGHT = 10.0
 NATIVE_CLOUD_CODE = "48"
 # 多行变量名的行高与字号之比，预览按同一比例排字。
 LINE_HEIGHT = 1.15
+POLARITY_BACK = 16.0
+POLARITY_OFFSET = 9.0
+MIN_POLARITY_GAP = 15.0
+POLARITY_PIPE_CLEARANCE = 3.0
+POLARITY_LINE_CLEARANCE = 3.0
 
 
 def bounds(points):
@@ -56,14 +61,30 @@ def half_height(obj):
     return max(h, rows * font * LINE_HEIGHT / 2)
 
 
+def label_half_width(obj):
+    """对象文字实际占据的半宽。
+
+    普通变量按记录框宽折行，框宽就是实际范围；附着在阀门上的流量名不折行
+    （单行写出），按其字号估算的字宽可能明显超过记录里的半宽（官方
+    health_model 的 Rate C1 to C2 记录半宽 20，实际单行约 77px 宽）。箭头
+    端点和碰撞检查都应按真实文字范围算，否则箭头会指进文字中间。
+    """
+    w = abs(obj.w)
+    if obj.kind == 10 and obj.attached_to_valve and obj.name:
+        font = getattr(obj, "font", 12)
+        w = max(w, text_width(obj.name.strip('"'), font) / 2)
+    return w
+
+
 def box(obj, padding=0.0):
     # 影子的尖括号需要额外留白；原生字体可能改变实际宽度，仍需原生审图。
     shadow_margin = 6.0 if getattr(obj, "is_shadow", False) else 0.0
     h = half_height(obj)
+    w = label_half_width(obj)
     return (
-        obj.x - abs(obj.w) - padding - shadow_margin,
+        obj.x - w - padding - shadow_margin,
         obj.y - h - padding,
-        obj.x + abs(obj.w) + padding + shadow_margin,
+        obj.x + w + padding + shadow_margin,
         obj.y + h + padding,
     )
 
@@ -148,6 +169,20 @@ def circle_through(start, control, end):
     ux = (cy * (bx * bx + by * by) - by * (cx * cx + cy * cy)) / determinant
     uy = (bx * (cx * cx + cy * cy) - cx * (bx * bx + by * by)) / determinant
     return (start[0] + ux, start[1] + uy), math.hypot(ux, uy)
+
+
+def is_straight_control(source, control, target, tolerance=1.0):
+    """控制点是否落在两端点连线上（即直线箭头）。
+
+    与 legacy_arc_arrows 判定同一个 1px 容差：Vensim 把共线控制点的 shape=1
+    箭头当作直线处理，另存时写回 shape=0。
+    """
+    dx, dy = target[0] - source[0], target[1] - source[1]
+    chord = math.hypot(dx, dy)
+    if chord < 1e-9:
+        return True
+    deviation = abs(dx * (source[1] - control[1]) - dy * (source[0] - control[0])) / chord
+    return deviation <= tolerance
 
 
 def circle_path(start, control, end, tolerance=0.5):
@@ -315,7 +350,10 @@ def arrow_path(view, arrow, control=None):
     points = [control] if control is not None else arrow.points
     shape = 1 if control is not None else arrow.shape
     if shape == 1 and len(points) == 1:
-        path = circle_path(start, points[0], end)
+        if is_straight_control(start, points[0], end):
+            path = [start, end]
+        else:
+            path = circle_path(start, points[0], end)
     elif shape == 0:
         path = [start, end]
     else:
@@ -389,6 +427,53 @@ def path_hits_box(path, rect, path_bounds=None):
 
 def path_length(path):
     return sum(math.dist(a, b) for a, b in zip(path, path[1:], strict=False))
+
+
+def point_segment_distance(point, a, b):
+    """点到线段的距离。"""
+    (px, py), (ax, ay), (bx, by) = point, a, b
+    dx, dy = bx - ax, by - ay
+    span = dx * dx + dy * dy
+    t = 0.0 if span < 1e-12 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / span))
+    return math.hypot(px - ax - t * dx, py - ay - t * dy)
+
+
+def polarity_spot(path, boxes, pipes=(), back=POLARITY_BACK, offset=POLARITY_OFFSET):
+    """极性符号的位置：从箭头末端沿线往回约 16px，再向一侧偏 9px。
+
+    两侧都试，选不压文字框、离管道至少 7px 的一侧；都不行时取左侧。
+    与 Vensim 11.1.0 默认渲染器实拍的极性字位置逐条核对过（误差约 5–7px）。
+    """
+    if len(path) < 2:
+        return path[0] if path else (0.0, 0.0)
+    walked, i = 0.0, len(path) - 1
+    while i > 0 and walked + math.dist(path[i], path[i - 1]) < back:
+        walked += math.dist(path[i], path[i - 1])
+        i -= 1
+    if i == 0:
+        ax, ay = path[0]
+    else:
+        (x1, y1), (x2, y2) = path[i - 1], path[i]
+        t = (back - walked) / (math.dist(path[i], path[i - 1]) or 1.0)
+        ax, ay = x2 + (x1 - x2) * t, y2 + (y1 - y2) * t
+    ex, ey = path[-1]
+    length = math.hypot(ex - ax, ey - ay) or 1.0
+    nx, ny = -(ey - ay) / length, (ex - ax) / length
+    sides = [(ax + nx * offset, ay + ny * offset), (ax - nx * offset, ay - ny * offset)]
+    for x, y in sides:
+        if not any(r[0] <= x <= r[2] and r[1] <= y <= r[3] for r in boxes) and all(
+            point_segment_distance((x, y), a, b) >= 7 for a, b in pipes
+        ):
+            return x, y
+    return sides[0]
+
+
+def path_point_distance(point, path):
+    if not path:
+        return float("inf")
+    if len(path) == 1:
+        return math.dist(point, path[0])
+    return min(point_segment_distance(point, a, b) for a, b in zip(path, path[1:], strict=False))
 
 
 def time_label_box(obj, padding=0.0):
@@ -559,6 +644,52 @@ def measure_view(view, clearance=CHECK_CLEARANCE, min_arrow=MIN_VISIBLE_ARROW):
     shadow_inputs = [
         a.obj_id for a in information if a.to_id in view.objects and view.objects[a.to_id].is_shadow
     ]
+    # 极性符号：按 Vensim 的摆放位置估算，检查符号之间太近、压到文字或线。
+    text_boxes = [box(obj, 2) for obj in objects]
+    pipe_segments = []
+    pipe_owner = []
+    for arrow in physical:
+        pipe_path = paths[arrow.obj_id]
+        for p, q in zip(pipe_path, pipe_path[1:], strict=False):
+            pipe_segments.append((p, q))
+            pipe_owner.append(arrow.obj_id)
+    info_paths = [(arrow.obj_id, paths[arrow.obj_id]) for arrow in information]
+    polarity_details = {}
+    for arrow in information:
+        fields = getattr(arrow, "fields", [])
+        polarity = int(fields[6] or 0) if len(fields) > 6 else 0
+        path = paths[arrow.obj_id]
+        if 32 <= polarity <= 126 and len(path) >= 2:
+            polarity_details[arrow.obj_id] = (
+                chr(polarity),
+                polarity_spot(path, text_boxes, pipes=pipe_segments),
+            )
+    polarity_conflicts = []
+    marks = sorted(polarity_details.items())
+    for i, (aid, (_ca, (ax, ay))) in enumerate(marks):
+        for bid, (_cb, (bx, by)) in marks[i + 1 :]:
+            gap = math.hypot(ax - bx, ay - by)
+            if gap < MIN_POLARITY_GAP:
+                polarity_conflicts.append(
+                    {"kind": "gap", "arrows": [aid, bid], "gap": round(gap, 1)}
+                )
+    arrows_by_id = {arrow.obj_id: arrow for arrow in information}
+    for aid, (_char, spot) in marks:
+        arrow = arrows_by_id[aid]
+        ends = {arrow.from_id, arrow.to_id}
+        for obj in objects:
+            if obj.obj_id not in ends and inside(spot, box(obj)):
+                polarity_conflicts.append({"kind": "text", "arrow": aid, "object": obj.obj_id})
+        for (p, q), owner in zip(pipe_segments, pipe_owner, strict=True):
+            if point_segment_distance(spot, p, q) < POLARITY_PIPE_CLEARANCE:
+                polarity_conflicts.append({"kind": "pipe", "arrow": aid, "pipe": owner})
+        for bid, path in info_paths:
+            if (
+                bid != aid
+                and len(path) >= 2
+                and path_point_distance(spot, path) < POLARITY_LINE_CLEARANCE
+            ):
+                polarity_conflicts.append({"kind": "line", "arrow": aid, "line": bid})
     # 过短箭头：两端裁剪后可见长度不足时，原生可能画成近乎整圆的大弧。
     short_arrows = [
         {"arrow": a.obj_id, "length": round(path_length(paths[a.obj_id]), 1)}
@@ -621,6 +752,11 @@ def measure_view(view, clearance=CHECK_CLEARANCE, min_arrow=MIN_VISIBLE_ARROW):
         "shadow_inputs": shadow_inputs,
         "shadow_overlaps": shadow_overlaps,
         "duplicate_defined": duplicate_defined,
+        "polarity_marks": [
+            {"arrow": aid, "char": char, "x": round(spot[0], 1), "y": round(spot[1], 1)}
+            for aid, (char, spot) in marks
+        ],
+        "polarity_conflicts": polarity_conflicts,
         "shadow_objects": [
             {"id": obj.obj_id, "variable": obj.name, "hidden": not visible(obj)}
             for obj in all_shadows
@@ -655,6 +791,7 @@ def quality_key(metrics):
         + len(metrics.get("time_label_conflicts", []))
         + len(metrics.get("short_arrows", [])),
         len(metrics["arrow_crossings"]) + len(metrics["flow_crossings"]),
+        len(metrics.get("polarity_conflicts", [])),
         metrics["total_information_length"],
         metrics.get("layout_span", 0.0),
     )
@@ -675,6 +812,7 @@ def quality_pass(metrics, max_crossings=0):
                 "short_arrows",
                 "time_label_conflicts",
                 "invisible_clouds",
+                "polarity_conflicts",
             )
         )
         and len(metrics["arrow_crossings"]) + len(metrics["flow_crossings"]) <= max_crossings

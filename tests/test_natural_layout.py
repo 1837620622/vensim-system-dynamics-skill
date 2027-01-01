@@ -244,22 +244,35 @@ def test_skeleton_is_horizontal_with_native_spacing(chains):
         assert abs(objects[label].y - objects[valve].y) == 30
 
 
-def test_soft_arcs_follow_the_k_rule(chains):
+def test_natural_straight_by_default_and_loop_arcs_follow_k_rule(chains):
+    """默认直线（shape=0）；只有反馈回路上的信息线向外凸成柔和圆弧（shape=3）。"""
     _source, target = chains
     view = load_mdl(target)[1][0]
     ratios = []
+    signed = []
+    curved, straight = [], []
     for arrow in view.arrows:
         if arrow.is_physical_flow:
             continue
-        assert arrow.shape == 1 and len(arrow.points) == 1
-        k = arc_ratio(view.objects[arrow.from_id], view.objects[arrow.to_id], arrow.points[0])
+        source, dest = view.objects[arrow.from_id], view.objects[arrow.to_id]
+        if arrow.source_shape == 0:
+            # 直箭头用官方 shape=0 直线记录（Vensim 另存同一形式）
+            assert arrow.shape == 0
+            straight.append(f"{source.name}->{dest.name}")
+            continue
+        assert arrow.shape == 1 and len(arrow.points) == 1 and arrow.source_shape == 3
+        k = arc_ratio(source, dest, arrow.points[0])
         ratios.append(abs(k))
+        signed.append(k)
+        curved.append(f"{source.name}->{dest.name}")
         assert arrow.fields[11] == "0-0-0"
+    # 双链模型里的两条回路：库存甲→流出甲、库存乙→流出乙
+    assert sorted(curved) == ["库存乙->流出乙", "库存甲->流出甲"]
+    assert len(straight) >= 8
     assert max(ratios) <= MAX_ARC_RATIO + 0.01
-    curved = [k for k in ratios if k > 0.01]
-    assert len(curved) >= len(ratios) * 0.8
-    # Vensim 官方示例的弧度中位数约 0.14；目标 0.12
-    assert 0.08 <= sum(curved) / len(curved) <= 0.16
+    # 回路弧度接近目标 0.12，且左右两条对称回路向外凸的方向相反
+    assert 0.06 <= sum(ratios) / len(ratios) <= 0.16
+    assert min(signed) < 0 < max(signed)
 
 
 def test_time_reserved_area_and_initial_values(chains):
@@ -434,12 +447,19 @@ def test_preview_draws_arcs_clouds_and_time_area(tmp_path, chains):
     assert "&lt;Time&gt;" in html
     assert "Short arrows" in html and "Non-native clouds" in html
     after_view = html.split("<h1>After</h1>", 1)[1]
-    arcs = [part for part in after_view.split('<path d="M')[1:] if 'marker-end="url(#head' in part]
-    # 信息线写成真正的 SVG 圆弧（A 命令），不再拆成短直线段；线端为圆头。
-    curved = [part for part in arcs if " A" in part.split('"', 1)[0]]
-    assert arcs and len(curved) >= 0.8 * len(arcs)
+    arrows = [
+        part for part in after_view.split('<path d="M')[1:] if 'marker-end="url(#head' in part
+    ]
+    # 回路线写成真正的 SVG 圆弧（A 命令），普通直线是 L 命令；线端为圆头。
+    curved = [part for part in arrows if " A" in part.split('"', 1)[0]]
+    lines = [
+        part
+        for part in arrows
+        if " L" in part.split('"', 1)[0] and " A" not in part.split('"', 1)[0]
+    ]
+    assert len(curved) == 2 and len(lines) >= 8
     assert all(" L" not in part.split('"', 1)[0] for part in curved)
-    assert all('stroke-linecap="round"' in part.split("/>", 1)[0] for part in arcs)
+    assert all('stroke-linecap="round"' in part.split("/>", 1)[0] for part in arrows)
 
 
 def _svg_arc_center(x1, y1, r, large, sweep, x2, y2):
@@ -482,7 +502,7 @@ def test_preview_arc_matches_native_circle_and_endpoints(chains):
         mid = path[len(path) // 2]
         assert abs(math.dist(mid, center) - radius) < 0.6
         checked += 1
-    assert checked >= 5
+    assert checked >= 2
 
 
 def test_build_defaults_to_natural_with_native_clouds(tmp_path):

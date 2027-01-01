@@ -5,7 +5,7 @@
 | 场景 | 做什么 | 依赖 |
 | --- | --- | --- |
 | 日常主路径（AI 沙箱） | 纯 Python 完成建模、诊断、仿真与全部出图/报告，无需桌面软件 | Python 3.10+；可选 matplotlib/PySD/SciPy；无显示环境 |
-| GitHub Actions | 只负责冒烟测试与跨平台兼容性回归（`Validate skill` 全平台必跑；本文件的真机冒烟 workflow 需密钥 `VENSIM_PLE_SETUP_URL`，缺失时标记 skipped） | 仓库 CI |
+| GitHub Actions | 只负责冒烟测试与跨平台兼容性回归（`Validate skill` 全平台必跑；真机冒烟脚本 `tools/ci_smoke_windows.py` 需密钥 `VENSIM_PLE_SETUP_URL`，缺失时标记 skipped；该脚本的 workflow 文件尚未入库，`.github/workflows/` 目前只有 `validate.yml`） | 仓库 CI |
 | 验证与真实软件截图 | 仅两种方案：① 本地 Windows / macOS 电脑；② 云 Linux + Wine | 该环境里安装的 Vensim；按需显式运行 |
 
 ## 两档冒烟测试
@@ -13,14 +13,13 @@
 | 档位 | 在哪里跑 | 覆盖内容 | 通过标准 |
 | --- | --- | --- | --- |
 | 沙箱冒烟 | 默认 CI（Ubuntu/macOS/Windows），`tests/test_sandbox_smoke.py` 与 `tests/test_plot_quality.py` | goal → 建模 → diagnose → simulate（JSON + 长表）→ Python 出图（1080p 三风格、4K、相位、小多图、结构图 PNG）；断言空白占比、图例不压线、每条曲线单个编号、相位等比例、配色一致、渲染文本无 `< ` / ` >` | 全部断言通过（无需 Vensim/桌面） |
-| 真机/截图冒烟 | Windows Actions（本文件 workflow）或本地 Windows / macOS 或云 Linux + Wine：`vensim-selftest`/`capture`/`manual` | `vensim-info` 检测（含无注册表时的 vrf/目录回退）、启动弹窗清理（No/Close/No、OK）、capture 截图非全黑且尺寸合理不越界、PNG 被 Pillow 读回、记录截图后端（`backend`/`attempts`） | 各步截图 `usable: true` 且步骤检查全通过；无 `VENSIM_PLE_SETUP_URL` 时明确记 `skipped`（退出 0 但不伪装通过）；无交互桌面的主机上截图全黑会如实失败 |
+| 真机/截图冒烟 | 本地 Windows / macOS 或云 Linux + Wine（或在 GitHub Actions Windows 主机上跑 `tools/ci_smoke_windows.py`，需先由维护者在网页添加对应的手动触发 workflow，目前未入库）：`vensim-selftest`/`capture`/`manual` | `vensim-info` 检测（含无注册表时的 vrf/目录回退）、启动弹窗清理（No/Close/No、OK）、capture 截图非全黑且尺寸合理不越界、PNG 被 Pillow 读回、记录截图后端（`backend`/`attempts`） | 各步截图 `usable: true` 且步骤检查全通过；无 `VENSIM_PLE_SETUP_URL` 时明确记 `skipped`（退出 0 但不伪装通过）；无交互桌面的主机上截图全黑会如实失败 |
 
-## 在 GitHub Actions 的 Windows 主机上用真实 Vensim 做冒烟（可选）
+## 在 Windows 主机上用真实 Vensim 做冒烟（可选，脚本已提供、workflow 未入库）
 
-仓库提供一个手动触发的冒烟脚本 `tools/ci_smoke_windows.py`，用**官方 Vensim PLE 安装包**在
-GitHub Actions 的 `windows-latest` 主机上验证 `vensim-info`、`vensim-selftest`（打开示例模型、
-Check Model、Units Check、仿真、截图）和手册生成。它是可选的：普通 CI（`Validate skill`）
-不需要 Vensim，也不会下载安装包。
+仓库提供冒烟脚本 `tools/ci_smoke_windows.py`，用**官方 Vensim PLE 安装包**在 Windows 主机上验证 `vensim-info`、`vensim-selftest`（打开示例模型、Check Model、Units Check、仿真、截图）和手册生成。它是可选的：普通 CI（`Validate skill`）不需要 Vensim，也不会下载安装包。
+
+**现状（如实说明）**：仓库 `.github/workflows/` 目前只有 `Validate skill`（`validate.yml`）这一个 workflow，**没有**真机冒烟 workflow 文件（`smoke-vensim-windows.yml` 尚未入库；本仓库的 GitHub App 没有 workflows 写权限，需维护者在 GitHub 网页手动添加）。在添加之前，Actions 页面没有 `Smoke Vensim (Windows)` 可按，`gh workflow run smoke-vensim-windows.yml` 也不存在；脚本本身可以在任意装有 Python 的 Windows 主机上直接运行。
 
 ## 需要什么
 
@@ -37,16 +36,15 @@ Check Model、Units Check、仿真、截图）和手册生成。它是可选的�
 
 ## 怎么跑
 
-1. 仓库设置（Settings → Secrets and variables → Actions）添加 `VENSIM_PLE_SETUP_URL`。
-2. 在 Actions 页面手动运行 `Smoke Vensim (Windows)`（`workflow_dispatch`），或在本地有
-   `gh` 登录时：
+1. 在运行脚本的主机准备官方 Vensim PLE 安装包下载地址，写入环境变量（或仓库密钥）`VENSIM_PLE_SETUP_URL`；若要在 GitHub Actions 上跑，还需维护者在仓库 Settings → Secrets and variables → Actions 添加该密钥，并在 GitHub 网页新建一个 `workflow_dispatch` workflow（例如 `smoke-vensim-windows.yml`，`runs-on: windows-latest`，调用 `python tools/ci_smoke_windows.py --output-dir smoke-artifacts` 并上传 `smoke-artifacts`）。该 workflow 文件目前不在仓库里，需要手动添加。
+2. 本地 Windows 主机可直接运行：
 
-   ```bash
-   gh workflow run smoke-vensim-windows.yml -R 1837620622/vensim-system-dynamics-skill
-   gh run watch -R 1837620622/vensim-system-dynamics-skill
-   gh run download -R 1837620622/vensim-system-dynamics-skill -n smoke-artifacts -D smoke-artifacts
+   ```powershell
+   $env:VENSIM_PLE_SETUP_URL = "<官方安装包地址>"
+   python tools/ci_smoke_windows.py --output-dir smoke-artifacts
    ```
 
+   在 GitHub Actions 添加 workflow 之后才会出现手动运行的入口（届时可用 `gh workflow run smoke-vensim-windows.yml -R 1837620622/vensim-system-dynamics-skill` 与 `gh run download … -n smoke-artifacts -D smoke-artifacts`）。
 3. 产物 `smoke-artifacts/` 包含：`smoke_report.json`、`manual.md`、`manual.html`、`manual.json`、
    `selftest_report.json`、`images/NN_*.png`。
 
@@ -62,7 +60,7 @@ Check Model、Units Check、仿真、截图）和手册生成。它是可选的�
   按按钮文字（No / Close / OK）依次点掉，全部 `optional: true`（不出现则跳过）。
 - 命令行 `venPLE64.exe <model.mdl>` 直接打开模型；Ctrl+T → 「Model is OK.」；Ctrl+U → 「Units are OK」或错误计数；
   Ctrl+R 运行生成 `current.vdfx`；选中变量后点左侧 Causes Strip 出堆叠结果图；图窗口 Ctrl+S 存 PNG。
-- 草图渲染（2027-01-01 补充）：Vensim 11.1.0 默认草图渲染器在 Wine 下会把 `shape=1` 单控制点圆弧箭头画成横穿画布的长直线（官方 reference_models 的 teacup/health_model 也复现）；`build`/`layout` 已默认改写为 `shape=3` Polyline Arrow（见 CHANGELOG 未发布节与 VENSIM_EDITIONS.md）。旧模型在 Vensim 11 中可点 View → Compatible graphics 或设置 `%APPDATA%\Vensim\venple.ini` 的 `[vensim] Renderer=1`。Wine 下 `Select View` 等控件中文显示方块时，把 `HKCU\Software\Wine\Fonts\Replacements` 的 MS Shell Dlg/Tahoma 等映射到 Vensim Sans SC（真实 Windows 不需要）。
+- 草图渲染（2027-01-01 补充）：Vensim 11.1.0 默认草图渲染器在 Wine 下会把 `shape=1` 单控制点圆弧箭头画成横穿画布的长直线（官方 reference_models 的 teacup/health_model 也复现）；`build`/`layout` 已默认改写为 `shape=3` Polyline Arrow（见 CHANGELOG 2.10.0 节与 VENSIM_EDITIONS.md）。旧模型在 Vensim 11 中可点 View → Compatible graphics 或设置 `%APPDATA%\Vensim\venple.ini` 的 `[vensim] Renderer=1`。Wine 下 `Select View` 等控件中文显示方块时，把 `HKCU\Software\Wine\Fonts\Replacements` 的 MS Shell Dlg/Tahoma 等映射到 Vensim Sans SC（真实 Windows 不需要；skill 的 `vensim-info` 会只读报告该配置状态与 Vensim 自带字体，字体细节见 VENSIM_EDITIONS.md 的「字体实测与官方帮助」节）。
 - 截图后端：Windows 侧 `PIL.ImageGrab.grab()` 在 Wine 下是全黑（不用它）；`PrintWindow(hwnd, hdc, 2)` 在 Wine 11.23 实测可用
   （1928×1088，与整屏抓取裁 4px 边框后逐像素相等）。`capture`/`manual` 依次尝试 PrintWindow(PW_RENDERFULLCONTENT) →
   PrintWindow(0) → BitBlt，每次做像素判定：全同色/近全黑、黑像素占比 > 50%、灰度级 < 8、尺寸异常都丢弃，全部不可用则该步失败；

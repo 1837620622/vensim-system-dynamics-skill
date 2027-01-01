@@ -19,7 +19,7 @@ metadata:
 | 场景 | 做什么 | 依赖 |
 | --- | --- | --- |
 | 日常主路径（AI 沙箱） | 纯 Python 建模、诊断、仿真与全部出图/报告 | Python 3.10+，可选 matplotlib/PySD/SciPy，无显示环境 |
-| GitHub Actions | 只负责冒烟测试与跨平台兼容性回归 | 仓库 CI；真机冒烟需 `VENSIM_PLE_SETUP_URL`（缺失时 skipped） |
+| GitHub Actions | 只负责冒烟测试与跨平台兼容性回归 | 仓库 CI；真机冒烟脚本 `tools/ci_smoke_windows.py` 需 `VENSIM_PLE_SETUP_URL`（缺失时 skipped）；其 workflow 文件未入库，`.github/workflows/` 目前只有 `validate.yml` |
 | 验证与真实软件截图 | 仅两种方案：① 本地 Windows / macOS 电脑；② 云 Linux + Wine | 该环境里的 Vensim，按需显式运行 |
 
 ## Vensim 版本兼容（9 / 10 / 11）

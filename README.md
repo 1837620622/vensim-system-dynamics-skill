@@ -39,7 +39,7 @@
 | 场景 | 做什么 | 依赖 |
 | --- | --- | --- |
 | 日常主路径（AI 沙箱） | 纯 Python 完成建模、诊断、仿真与全部出图/报告（PNG/SVG/PDF，含 4K 与三风格、相位图、小多图、结构图） | Python 3.10+；可选 matplotlib、PySD、SciPy；无需显示环境 |
-| GitHub Actions | 只负责冒烟测试与跨平台兼容性回归（Ubuntu/macOS/Windows × Python 3.10–3.12；沙箱冒烟 `tests/test_sandbox_smoke.py` 必跑；真机冒烟 workflow 需 `VENSIM_PLE_SETUP_URL`，缺失时标记 skipped） | 仓库 CI |
+| GitHub Actions | 只负责冒烟测试与跨平台兼容性回归（Ubuntu/macOS/Windows × Python 3.10–3.12；沙箱冒烟 `tests/test_sandbox_smoke.py` 必跑）。真机冒烟脚本 `tools/ci_smoke_windows.py` 需 `VENSIM_PLE_SETUP_URL`（缺失时 skipped）；仓库 `.github/workflows/` 目前只有 `validate.yml`，该 workflow 文件尚未入库，需维护者在 GitHub 网页手动添加后才能跑 | 仓库 CI |
 | 验证与真实软件截图 | 仅两种方案：① 本地 Windows / macOS 电脑；② 云 Linux + Wine。按需显式运行 `vensim-info`、`capture`、`vensim-selftest`、`manual` | 该环境里已安装的 Vensim |
 
 ## 版本兼容（Vensim 9 / 10 / 11）
@@ -128,7 +128,7 @@ Duggan 教材的 Student Flows 模型。原图有文字重叠、连线交叉和�
 | --- | --- | --- |
 | ![default](docs/assets/style_default.png) | ![plain](docs/assets/style_plain.png) | ![report](docs/assets/style_report.png) |
 
-默认与 report 都用 Okabe–Ito 色盲安全配色；`plain` 全黑，每条曲线只标一次编号（1、2、3，末端或分离处，避让图例、其它曲线与边框）；图例自动选坐标区内不与曲线相交的空白角落，放不下时移到坐标区右侧；纵轴按数据范围取整，横轴为模型全程；非背景像素包围盒占画布约 94%（上限与阈值见 [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md#出图质量验收标准测试-tests_test_plot_qualitypy-逐条断言)）。
+默认与 report 都用 Okabe–Ito 色盲安全配色；`plain` 全黑，每条曲线只标一次编号（1、2、3，末端或分离处，避让图例、其它曲线与边框）；图例自动选坐标区内不与曲线相交的空白角落，放不下时移到坐标区右侧；纵轴按数据范围取整，横轴为模型全程；非背景像素包围盒占画布约 94%（上限与阈值见 [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md#出图质量验收标准测试-teststest_plot_qualitypy-逐条断言)）。
 
 以上三张与下方相位图、小多图、结构图样张均已按 4K（`--size 4k`，3840×2160）生成；`goal` 报告流程默认就是 4K + report 风格。情景对比 4K：[docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png)。
 
@@ -265,7 +265,7 @@ cd vensim-system-dynamics-skill/skills/vensim-skill
 - 截图后端可替换：按 PrintWindow(PW_RENDERFULLCONTENT) → PrintWindow(0) → BitBlt 依次尝试并逐张做像素判定，全黑或全同色的图丢弃并换下一个，全部不可用则该步失败（不会把全黑图当成功截图）；`manual.json` 记 `backend` 与 `attempts`。
 - `manual` 生成 `manual.md`、`manual.html`、`manual.json` 和 `images/NN_*.png`，并附模型参数表（时间设置、存量初值、数值常量、单位）、模型 SHA-256 与运行环境。失败即停并指出卡在哪一步。
 - 版本门控：DSS 专属动作（命令脚本）在 PLE/PLE+/Professional 上直接报错并列出官方依据；`.cin` 变更文件与独立 `.vgd` 图集的版本限制同样按官方文档提示。快速上手与自检过程只用键盘/工具步骤，PLE 可直接用。
-- 边界（已核实范围）：已在 Wine 11.23 下的真实 Vensim PLE 11.1.0 x64 验证了 About/登记、命令行打开中文模型、Ctrl+T/U/R、Causes Strip、图窗口 Ctrl+S 存 PNG 与启动对话框；真实 Windows 桌面尚未验证，仓库 CI 用假驱动（FakeDriver）验证编排、门控、截图判定与手册组装。首次在真机使用请先跑 `vensim-selftest`。GitHub Actions 的 Windows 主机可跑可选冒烟测试，见 [docs/SMOKE_WINDOWS.md](docs/SMOKE_WINDOWS.md)。
+- 边界（已核实范围）：已在 Wine 11.23 下的真实 Vensim PLE 11.1.0 x64 验证了 About/登记、命令行打开中文模型、Ctrl+T/U/R、Causes Strip、图窗口 Ctrl+S 存 PNG 与启动对话框；真实 Windows 桌面尚未验证，仓库 CI 用假驱动（FakeDriver）验证编排、门控、截图判定与手册组装。首次在真机使用请先跑 `vensim-selftest`。可选的真机冒烟脚本是 `tools/ci_smoke_windows.py`，见 [docs/SMOKE_WINDOWS.md](docs/SMOKE_WINDOWS.md)；仓库 `.github/workflows/` 目前只有 `validate.yml`，该 workflow 文件尚未入库，需维护者在 GitHub 网页手动添加。
 
 ## 排版规则
 

@@ -2,7 +2,7 @@
 
 [![Validate skill](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml/badge.svg)](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml)
 [![Release](https://img.shields.io/github/v/release/1837620622/vensim-system-dynamics-skill)](https://github.com/1837620622/vensim-system-dynamics-skill/releases/latest)
-![Version](https://img.shields.io/badge/version-2.8.0-2f6f9f)
+![Version](https://img.shields.io/badge/version-2.9.0-2f6f9f)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)
 ![License](https://img.shields.io/badge/license-source--available%20%7C%20commercial%20paid-8a8a8a)
 
@@ -178,6 +178,19 @@ cd vensim-system-dynamics-skill/skills/vensim-skill
 - 数值：基准运行能否完成；非有限值、数量级异常（\|值\| > 1e12）、存量变负；`--set 常量=数值` 可诊断参数覆盖后的行为；`--dt-check` 用 dt、dt/2、dt/4 检查步长收敛。
 - 真机核对（Check Model / Units Check 结果窗口截图）：本命令不代替 Vensim，在装有 Vensim 的 Windows 上运行 `vensim-selftest` 或 `manual` 留存截图。
 
+## 目标驱动：只给目标跑完整条链
+
+把目标写成一份 JSON（模板 [goal_template.json](skills/vensim-skill/assets/templates/goal_template.json)，字段与阶段判据见 [GOAL.md](skills/vensim-skill/references/GOAL.md)），一条命令按固定阶段跑完：建模/模板展开 → 诊断与严格检查 → 校准（可选）→ 情景实验与出图（可含 4K）→ 参数与数据导出 → 报告 → 可选的真机操作手册。
+
+```bash
+./skill.sh goal run goal.json --output-dir results/goal [--resume]
+```
+
+- 模型可以来自已有 MDL、建模 JSON，或 `assets/molecules/` 的标准结构模板（一阶衰减、S 形扩散、库存调节、三阶延迟，出处与参数表见 [molecules/README.md](skills/vensim-skill/assets/molecules/README.md)）。
+- 每个阶段有确定性的产物和通过判据（`goal_summary.json` 的 `stages.*.checks`）：失败即停、保留已完成产物；输入未变时 `--resume` 复用已通过阶段。
+- 输出目录包含：`stages/model/model.mdl`、`stages/validate/diagnose.json` 等检验证据、`stages/study/` 实验与图件、`stages/export/parameters.json`、`base.csv` 与运行清单、`report.md`、`report.html`。
+- AI 代理按 SKILL.md 的协议先把目标、时间范围、数据/参数来源、验收标准和交付物收齐（缺什么只问那一项），再运行并逐阶段核验；没有在 Vensim 中核对过的不写成通过。
+
 ## Vensim 真机操作手册与截图（Windows）
 
 需要本机安装 Vensim（任选 PLE/PLE+/Professional/DSS）。`vensim-info` 读取 Windows 卸载注册表键与可执行文件版本资源（或 macOS 的 app plist）判断版本与版本类型，并用 Ventana 官方功能对照表做门控（官方矩阵、快捷键与检测来源见 [VENSIM_EDITIONS.md](skills/vensim-skill/references/VENSIM_EDITIONS.md)）：
@@ -231,6 +244,7 @@ skills/vensim-skill/
 ├── references/           按需阅读的规则说明
 ├── assets/templates/     建模、实验、排版、出图 JSON 模板
 ├── assets/examples/      三个中文示例 MDL
+├── assets/molecules/     标准结构模板库（一阶衰减、S 形扩散、库存调节、三阶延迟）
 ├── assets/procedures/    真机操作过程 JSON（自检、快速上手）
 ├── assets/reference_models/  7 个教材模型及其许可证
 └── requirements/         可选依赖与版本下限

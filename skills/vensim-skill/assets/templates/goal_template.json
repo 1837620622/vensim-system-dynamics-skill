@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "title": "目标标题（必填）",
+  "description": "目标描述：研究问题、比较什么、交付什么。",
+  "model": {
+    "molecule": "first_order_decay",
+    "parameters": {"衰减时间": 4}
+  },
+  "outputs": {
+    "variables": ["库存"],
+    "formats": ["png"],
+    "sizes": ["1080p"],
+    "styles": ["report"],
+    "plots": ["lines"]
+  },
+  "study": {
+    "mode": "perturb",
+    "variables": ["库存"],
+    "parameters": ["衰减时间"],
+    "changes": [-0.2, 0.2]
+  },
+  "acceptance": {
+    "diagnose_errors": 0,
+    "diagnose_warnings_max": 0,
+    "strict_check": true,
+    "strict_visual": true,
+    "dt_check": true,
+    "dt_tolerance": 0.01
+  },
+  "manual": {"enabled": false}
+}

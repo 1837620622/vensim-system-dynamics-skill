@@ -241,6 +241,10 @@ Vensim 真机与手册（Windows）
                                       按过程文件逐步驱动 Vensim、截图并生成 manual.md/html/json
   vensim-selftest --output-dir out     真机自检：打开示例→Check→Units→仿真→截图→小手册
 
+目标驱动流程
+  goal run goal.json --output-dir results/goal [--resume] [--check]
+                                      按目标规格跑完整条链：建模型→诊断/检验→校准→情景/图表→导出→报告（可选真机手册）
+
 各命令加 --help 查看完整参数；--version 显示版本。排版只改草图坐标与连线形状，不改方程。
 build、cld 有箭头缺极性时退出码为 1，与 check --strict 一致。
 环境变量 VENSIM_SKILL_WORKERS 并行进程数，VENSIM_SKILL_LAYOUT_SECONDS 单个视图排版时间上限（秒）。
@@ -322,6 +326,10 @@ def main(argv: list[str] | None = None) -> int:
         import vensim_manual
 
         return _invoke(vensim_manual.main_selftest, rest, "skill.sh vensim-selftest")
+    if cmd in {"goal", "vensim-goal"}:
+        import goal
+
+        return _invoke(goal.main, rest, f"skill.sh {cmd}")
     print(f"ERROR: 未知命令 {cmd}，运行 --help 查看用法", file=sys.stderr)
     return 2
 

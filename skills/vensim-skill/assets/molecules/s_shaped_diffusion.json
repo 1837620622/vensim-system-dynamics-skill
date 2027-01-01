@@ -1,0 +1,44 @@
+{
+  "name": "s_shaped_diffusion",
+  "title": "S 形扩散（Bass 式口碑 + 市场饱和）",
+  "source": "Sterman (2000) Business Dynamics 第 9 章 S 形增长与产品扩散；Bass (1969) 扩散模型；Vensim 标准存量-流量单元",
+  "description": "潜在用户经过口碑（接触率 × 潜在 × 已采用 / 总量）与广告（广告率 × 潜在）转化为采用者，形成增强回路与市场耗尽回路，呈 S 形增长。",
+  "time": {"initial": 0, "final": 24, "step": 0.125, "saveper": 0.5, "unit": "Month"},
+  "parameters": {
+    "潜在用户初值": {"value": 1000, "unit": "人", "description": "潜在用户初值"},
+    "市场总量": {"value": 1000, "unit": "人", "description": "可采纳总人数"},
+    "接触率": {"value": 0.35, "unit": "1/Month", "description": "口碑接触率"},
+    "广告率": {"value": 0.005, "unit": "1/Month", "description": "外部影响（广告）率"}
+  },
+  "model": {
+    "name": "S形扩散",
+    "language": "zh",
+    "variables": [
+      {"name": "潜在用户", "kind": "stock", "initial": "潜在用户初值", "unit": "人"},
+      {"name": "采用者", "kind": "stock", "initial": "0", "unit": "人"},
+      {
+        "name": "采用",
+        "kind": "flow",
+        "from": "潜在用户",
+        "to": "采用者",
+        "equation": "接触率 * 潜在用户 * 采用者 / 市场总量 + 广告率 * 潜在用户",
+        "unit": "人/Month"
+      },
+      {"name": "潜在用户初值", "kind": "constant", "equation": "{{潜在用户初值}}", "unit": "人"},
+      {"name": "市场总量", "kind": "constant", "equation": "{{市场总量}}", "unit": "人"},
+      {"name": "接触率", "kind": "constant", "equation": "{{接触率}}", "unit": "1/Month"},
+      {"name": "广告率", "kind": "constant", "equation": "{{广告率}}", "unit": "1/Month"}
+    ],
+    "links": [
+      {"from": "潜在用户", "to": "采用", "polarity": "+"},
+      {"from": "采用者", "to": "采用", "polarity": "+"},
+      {"from": "市场总量", "to": "采用", "polarity": "-"},
+      {"from": "接触率", "to": "采用", "polarity": "+"},
+      {"from": "广告率", "to": "采用", "polarity": "+"}
+    ],
+    "feedback_loops": [
+      {"name": "口碑采用", "variables": ["采用者", "采用"], "polarity": "R"},
+      {"name": "市场耗尽", "variables": ["潜在用户", "采用"], "polarity": "B"}
+    ]
+  }
+}

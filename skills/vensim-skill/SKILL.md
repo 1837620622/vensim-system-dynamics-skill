@@ -4,7 +4,7 @@ description: "Build, lay out, check and simulate Vensim system dynamics models (
 license: "Source-available; non-commercial free, commercial licence required; see LICENSE"
 compatibility: "Python 3.10+ on Windows, macOS and Linux (CI: Ubuntu, macOS, Windows; Python 3.10-3.12). Build, layout, check and the built-in simulation use the standard library only. Optional: PySD for crosscheck, matplotlib for plots, SciPy for calibrate/optimize, networkx for the planarity check. Vensim for native .mdl checks and structure pictures; Vensim DSS for command scripts and Changes (.cin) files (not available in PLE or PLE Plus per Ventana documentation)."
 metadata:
-  version: "2.8.0"
+  version: "2.9.0"
 ---
 
 # Vensim 建模、排版与仿真
@@ -68,9 +68,29 @@ metadata:
 ./skill.sh vensim-selftest --output-dir results/selftest
 ./skill.sh capture --output figures/vensim_window.png
 ./skill.sh manual assets/procedures/quickstart_inventory_zh.json --output-dir results/manual
+./skill.sh goal run goal.json --output-dir results/goal   # 目标驱动：建模型→诊断→校准→情景/图件→导出→报告
 ```
 
 各命令加 `--help` 查看完整参数，`--version` 显示版本。输出文件已存在时命令会拒绝覆盖，重跑请换新文件名或新目录。
+
+## 目标驱动：只给目标跑完整条链
+
+使用者只给出目标时，写目标规格 JSON 并运行 `goal run`，阶段依次为 plan → model → validate → calibrate（可选）→ study → export → manual（可选）→ report，每阶段有产物与通过判据，失败即停，输入未变时 `--resume` 可复用已通过阶段（详见 [GOAL.md](references/GOAL.md)）：
+
+```bash
+./skill.sh goal run goal.json --output-dir results/goal [--resume] [--check]
+```
+
+代理执行时先向使用者收齐这些信息，缺什么只问那一项：
+
+1. 目标：研究问题、要比较的情景或政策、预期结论形式。
+2. 模型来源：已有 MDL、建模 JSON，还是从 `assets/molecules/` 的标准结构模板（一阶衰减、S 形扩散、库存调节、三阶延迟）起步。
+3. 时间范围与粒度：时间单位、初末时间、步长、保存间隔。
+4. 数据与参数来源：每个常量/初值的数值出处；校准时观测数据的路径、单位与时间单位。（只有使用者才有的数据必须停下问，不得编造或用示例数值顶替。）
+5. 验收标准：诊断错误/警告限值、是否 `check --strict`/`visual --strict`、dt 收敛容差、是否 PySD `crosscheck`。
+6. 交付物：输出变量、图件尺寸（1080p/2k/4k）与风格（default/plain/report）、图型（lines/band/phase/grid）、格式（png/pdf/svg）、参数与数据表、报告、是否需要 Vensim 真机操作手册。
+
+每阶段结束后看 `goal_summary.json` 的 `stages.*.checks`：失败就按 `diagnose.json` 的 `suggestion` 和报错原文修，修好后用新输出目录或 `--resume` 重跑；报告里如实写明哪些在本地验证、哪些需要 Vensim 核对、`manual` 阶段是否 `blocked`。目标驱动中的校准使用 SciPy 差分进化（内置、可复现）；Vensim PLE 没有校准/优化与敏感性工具（见 [VENSIM_EDITIONS.md](references/VENSIM_EDITIONS.md)），需要 Vensim 原生校准/敏感性的任务只能用 DSS/Professional 并在报告里声明。
 
 ## 按需阅读
 
@@ -81,6 +101,7 @@ metadata:
 | [SIMULATION.md](references/SIMULATION.md) | 支持的函数、时间设置、后端对照、批量实验、校准与政策搜索、研究报告要求 |
 | [RESULT_PLOTS.md](references/RESULT_PLOTS.md) | 结果图样式、尺寸预设（4K）、风格与绘图类型 |
 | [NOTATION.md](references/NOTATION.md) | 符号、布局、结果图规范的官方与文献依据 |
+| [GOAL.md](references/GOAL.md) | 目标规格字段、阶段产物与通过判据、AI 代理协议 |
 | [VENSIM_EDITIONS.md](references/VENSIM_EDITIONS.md) | PLE/PLE+/Pro/DSS 功能矩阵、快捷键、`vensim-info` 检测来源与门控 |
 | [SPECIFICATIONS.md](references/SPECIFICATIONS.md) | 建模、实验、校准 JSON 与过程文件字段 |
 | [REFERENCES.md](references/REFERENCES.md) | 规则依据与已知边界 |

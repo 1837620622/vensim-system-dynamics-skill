@@ -1,0 +1,51 @@
+{
+  "name": "inventory_control",
+  "title": "库存调节（目标跟踪 + 在途出库）",
+  "source": "Sterman (2000) Business Dynamics 第 17 章库存与供应链；等价于资产模板 assets/templates/inventory_zh.json 的参数化版本",
+  "description": "库存按缺口除以调整时间补货，需求按发货时间出库，含库存调整与销售出库两个平衡回路。",
+  "time": {"initial": 0, "final": 60, "step": 0.25, "saveper": 1, "unit": "Month"},
+  "parameters": {
+    "需求": {"value": 20, "unit": "件/Month", "description": "需求率"},
+    "目标库存": {"value": 200, "unit": "件", "description": "目标库存"},
+    "调整时间": {"value": 4, "unit": "Month", "description": "库存调整时间"},
+    "发货时间": {"value": 1, "unit": "Month", "description": "出库发货时间"},
+    "初始库存": {"value": 100, "unit": "件", "description": "库存初值"}
+  },
+  "model": {
+    "name": "库存调整",
+    "language": "zh",
+    "variables": [
+      {"name": "库存", "kind": "stock", "initial": "初始库存", "unit": "件"},
+      {
+        "name": "补货",
+        "kind": "flow",
+        "from": null,
+        "to": "库存",
+        "equation": "MAX(0, 需求 + (目标库存 - 库存) / 调整时间)",
+        "unit": "件/Month"
+      },
+      {
+        "name": "销售",
+        "kind": "flow",
+        "from": "库存",
+        "to": null,
+        "equation": "MIN(需求, 库存 / 发货时间)",
+        "unit": "件/Month"
+      },
+      {"name": "需求", "kind": "constant", "equation": "{{需求}}", "unit": "件/Month"},
+      {"name": "目标库存", "kind": "constant", "equation": "{{目标库存}}", "unit": "件"},
+      {"name": "调整时间", "kind": "constant", "equation": "{{调整时间}}", "unit": "Month"},
+      {"name": "发货时间", "kind": "constant", "equation": "{{发货时间}}", "unit": "Month"},
+      {"name": "初始库存", "kind": "constant", "equation": "{{初始库存}}", "unit": "件"}
+    ],
+    "links": [
+      {"from": "库存", "to": "补货", "polarity": "-"},
+      {"from": "目标库存", "to": "补货", "polarity": "+"},
+      {"from": "发货时间", "to": "销售", "polarity": "-"}
+    ],
+    "feedback_loops": [
+      {"name": "库存调整", "variables": ["库存", "补货"], "polarity": "B"},
+      {"name": "销售出库", "variables": ["库存", "销售"], "polarity": "B"}
+    ]
+  }
+}

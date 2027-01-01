@@ -1,0 +1,31 @@
+{
+  "name": "first_order_decay",
+  "title": "一阶衰减（负反馈）",
+  "source": "Sterman (2000) Business Dynamics 第 8 章一阶负反馈结构；等价于 Vensim 标准存量-流量单元（Model > Molecule 概念）",
+  "description": "单个存量按固定时间常数指数衰减到零，一个平衡回路。用于业绩衰减、库存清空、知识遗忘等一阶过程。",
+  "time": {"initial": 0, "final": 12, "step": 0.25, "saveper": 0.5, "unit": "Month"},
+  "parameters": {
+    "初始库存": {"value": 100, "unit": "件", "description": "存量初值"},
+    "衰减时间": {"value": 4, "unit": "Month", "description": "一阶时间常数"}
+  },
+  "model": {
+    "name": "一阶衰减",
+    "language": "zh",
+    "variables": [
+      {"name": "库存", "kind": "stock", "initial": "初始库存", "unit": "件"},
+      {
+        "name": "流出",
+        "kind": "flow",
+        "from": "库存",
+        "to": null,
+        "equation": "库存 / 衰减时间",
+        "unit": "件/Month"
+      },
+      {"name": "初始库存", "kind": "constant", "equation": "{{初始库存}}", "unit": "件"},
+      {"name": "衰减时间", "kind": "constant", "equation": "{{衰减时间}}", "unit": "Month"}
+    ],
+    "feedback_loops": [
+      {"name": "衰减", "variables": ["库存", "流出"], "polarity": "B"}
+    ]
+  }
+}

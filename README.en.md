@@ -2,7 +2,7 @@
 
 [![Validate skill](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml/badge.svg)](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml)
 [![Release](https://img.shields.io/github/v/release/1837620622/vensim-system-dynamics-skill)](https://github.com/1837620622/vensim-system-dynamics-skill/releases/latest)
-![Version](https://img.shields.io/badge/version-2.8.0-2f6f9f)
+![Version](https://img.shields.io/badge/version-2.9.0-2f6f9f)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)
 ![License](https://img.shields.io/badge/license-source--available%20%7C%20commercial%20paid-8a8a8a)
 
@@ -178,6 +178,19 @@ Every run writes a `.run.json` with the model hash, backend version, integration
 - Numeric: whether the base run completes; non-finite values, extreme magnitudes (\|value\| > 1e12), negative stocks; `--set name=value` diagnoses parameter overrides; `--dt-check` runs dt, dt/2, dt/4 convergence.
 - Native checks (Check Model / Units Check screenshots): this command does not replace Vensim; run `vensim-selftest` or `manual` on a Windows machine with Vensim to keep the screenshots.
 
+## Goal-driven workflow: give the goal, run the whole chain
+
+Write the goal as one JSON file (template [goal_template.json](skills/vensim-skill/assets/templates/goal_template.json); fields and stage criteria in [GOAL.md](skills/vensim-skill/references/GOAL.md)) and one command runs fixed stages: build / instantiate a template → diagnose and strict checks → calibration (optional) → scenarios and plots (up to 4K) → parameter and data export → report → optional real-Vensim manual.
+
+```bash
+./skill.sh goal run goal.json --output-dir results/goal [--resume]
+```
+
+- The model can come from an existing MDL, a model JSON, or one of the standard structures in `assets/molecules/` (first-order decay, S-shaped diffusion, inventory control, third-order delay; sources and parameter tables in [molecules/README.md](skills/vensim-skill/assets/molecules/README.md)).
+- Every stage has deterministic artifacts and pass criteria (`stages.*.checks` in `goal_summary.json`); it stops at the first failure and keeps finished artifacts, and `--resume` reuses passed stages while inputs are unchanged.
+- Output directory: `stages/model/model.mdl`, evidence such as `stages/validate/diagnose.json`, `stages/study/` experiments and figures, `stages/export/parameters.json`, `base.csv` and run manifest, `report.md`, `report.html`.
+- An AI agent follows the SKILL.md protocol: collect the goal, time range, data/parameter sources, acceptance criteria and deliverables first (asking only for the missing item), then run and verify stage by stage; nothing unchecked in Vensim is written as passed.
+
 ## Vensim desktop manual and screenshots (Windows)
 
 Requires a local Vensim install (PLE, PLE+, Professional or DSS). `vensim-info` reads Windows uninstall registry keys and executable version resources (or macOS app plists) to identify version and edition, and gates on Ventana's official comparison chart (matrix, shortcuts and detection sources: [VENSIM_EDITIONS.md](skills/vensim-skill/references/VENSIM_EDITIONS.md)):
@@ -231,6 +244,7 @@ skills/vensim-skill/
 ├── references/           rule documents loaded on demand
 ├── assets/templates/     JSON templates for models, experiments, layout, plots
 ├── assets/examples/      three Chinese example MDLs
+├── assets/molecules/     standard structure templates (first-order decay, S-shaped diffusion, inventory control, third-order delay)
 ├── assets/procedures/    desktop procedure JSON (self-test, quick start)
 ├── assets/reference_models/  seven textbook models and their licences
 └── requirements/         optional dependencies and version floors

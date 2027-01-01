@@ -202,7 +202,7 @@ Write the goal as one JSON file (template [goal_template.json](skills/vensim-ski
 
 ## Vensim desktop manual and screenshots (Windows)
 
-Requires a local Vensim install (PLE, PLE+, Professional or DSS). `vensim-info` reads Windows uninstall registry keys and executable version resources (or macOS app plists) to identify version and edition, and gates on Ventana's official comparison chart (matrix, shortcuts and detection sources: [VENSIM_EDITIONS.md](skills/vensim-skill/references/VENSIM_EDITIONS.md)):
+Requires a local Vensim install (PLE, PLE+, Professional or DSS). `vensim-info` sources: Windows uninstall registry keys (optional; missing keys are not an error), executables under `Vensim*` in Program Files / Program Files (x86) / %LOCALAPPDATA%\Programs (including `venPLE64.exe`), registration files `%PUBLIC%\Vensim\PLE\*.vrf` (product code 0x270f = Academic Use Only, 0x63 = Limited Time Evaluation, serial, user name, registered-to, checksum) and `%APPDATA%\Vensim\venple.ini`, plus executable version resources; gating follows Ventana's official comparison chart (matrix, shortcuts, detection format and observed differences: [VENSIM_EDITIONS.md](skills/vensim-skill/references/VENSIM_EDITIONS.md)):
 
 ```bash
 ./skill.sh vensim-info                                        # installs, versions, editions, capabilities/missing features
@@ -212,10 +212,11 @@ Requires a local Vensim install (PLE, PLE+, Professional or DSS). `vensim-info` 
 ./skill.sh manual assets/procedures/quickstart_inventory_zh.json --check --edition ple   # static check + gating on any platform
 ```
 
-- A procedure JSON ([assets/procedures/README.md](skills/vensim-skill/assets/procedures/README.md)) declares each step's action (launch, open model, hotkey, type, click button, wait for window, Check Model, Units Check, Simulation Setup, run, switch view, command script, quit), instruction and expected result; after each step a lossless PNG screenshot is saved by step number.
+- A procedure JSON ([assets/procedures/README.md](skills/vensim-skill/assets/procedures/README.md)) declares each step's action (launch with the model path, `dismiss` to click startup dialogs by button text, hotkeys, typing, button clicks, screen-coordinate clicks, waiting for windows, Check Model, Units Check, Simulation Setup, run, switch view, command script, quit), instruction and expected result; after each step a PNG screenshot is saved by step number. On real Vensim PLE 11.1.0 each start shows an update-check prompt (click No) and an About window (Close) after about 4–8 s, and models with a `*.3vmfx` autosave get an extra prompt; procedures begin by dismissing them.
+- Screenshot backends are replaceable: PrintWindow(PW_RENDERFULLCONTENT) → PrintWindow(0) → BitBlt, each checked pixel-wise; all-black or uniform images are discarded and the next backend tried, and if none is usable the step fails (a black image is never accepted as a screenshot); `manual.json` records `backend` and `attempts`.
 - `manual` writes `manual.md`, `manual.html`, `manual.json` and `images/NN_*.png`, with a model parameter table (time settings, stock initials, numeric constants, units), the model SHA-256 and the environment. It stops at the first failing step and names it.
-- Edition gating: DSS-only actions (command scripts) fail on PLE/PLE+/Professional with the official source quoted; `.cin` changes files and standalone `.vgd` graphsets carry the same official edition limits.
-- Limits: the real window driver of `capture`/`manual`/`vensim-selftest` is Windows-only, and this repository's CI and test environment have no Vensim — only procedure parsing, edition gating, manual assembly and error paths are tested (with a fake driver); run `vensim-selftest` first on a real machine. An optional smoke test on GitHub Actions Windows runners is described in [docs/SMOKE_WINDOWS.md](docs/SMOKE_WINDOWS.md).
+- Edition gating: DSS-only actions (command scripts) fail on PLE/PLE+/Professional with the official source quoted; `.cin` changes files and standalone `.vgd` graphsets carry the same official edition limits. Bundled quick-start and self-test procedures use only keyboard/tool actions and run on PLE.
+- Verified scope: real Vensim PLE 11.1.0 x64 under Wine 11.23 was used to verify About/registration, opening a Chinese model from the command line, Ctrl+T/U/R, Causes Strip, saving the graph window as PNG with Ctrl+S and the startup dialogs; a real Windows desktop has not been verified yet, and repository CI uses a fake driver to verify orchestration, gating, screenshot checks and manual assembly. Run `vensim-selftest` first on a real machine. An optional smoke test on GitHub Actions Windows runners is described in [docs/SMOKE_WINDOWS.md](docs/SMOKE_WINDOWS.md).
 
 ## Layout rules
 

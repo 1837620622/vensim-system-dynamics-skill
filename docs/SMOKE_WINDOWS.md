@@ -33,6 +33,26 @@ Check Model、Units Check、仿真、截图）和手册生成。它是可选的�
 3. 产物 `smoke-artifacts/` 包含：`smoke_report.json`、`manual.md`、`manual.html`、`manual.json`、
    `selftest_report.json`、`images/NN_*.png`。
 
+## 已核实的真机事实（2027-01-01，Wine 11.23 便携前缀内真实 Vensim PLE 11.1.0 x64）
+
+真实 Windows 桌面环境尚未验证；以下是在 Wine 下实测得到的，写入驱动/过程/文档供对照：
+
+- 安装目录 `C:\Program Files\Vensim PLE x64\venPLE64.exe`（x64）；登记文件 `C:\Users\Public\Vensim\PLE\en11010000.vrf`
+  （产品代码 0x270f = Academic Use Only，Serial 9999；序列号字段 magic 0xba4c14c5）；首启自动创建 `%APPDATA%\Vensim\venple.ini`。
+  未登记/占位 vrf 会报 `The Vensim executable is corrupted - please reinstall.`；官方安装器正常安装会写登记块，不需要手工处理。
+- 每次启动约 4–8 秒后弹「Would you like to check for updates every time Vensim starts?」（点 No）与 About（点 Close）；
+  有 `*.3vmfx` 自动备份时打开模型前还会问是否打开备份。`vensim-selftest` 和快速上手过程开头用 `dismiss` 步骤
+  按按钮文字（No / Close / OK）依次点掉，全部 `optional: true`（不出现则跳过）。
+- 命令行 `venPLE64.exe <model.mdl>` 直接打开模型；Ctrl+T → 「Model is OK.」；Ctrl+U → 「Units are OK」或错误计数；
+  Ctrl+R 运行生成 `current.vdfx`；选中变量后点左侧 Causes Strip 出堆叠结果图；图窗口 Ctrl+S 存 PNG。
+- 截图后端：Windows 侧 `PIL.ImageGrab.grab()` 在 Wine 下是全黑（不用它）；`capture`/`manual` 依次尝试
+  PrintWindow(PW_RENDERFULLCONTENT) → PrintWindow(0) → BitBlt，每次做像素判定，全黑/全同色丢弃，全部不可用则该步失败
+  （不会把全黑图当成功截图）；元数据记 `backend` 与 `attempts`。
+- 因此：GitHub Actions 的 `windows-latest` 主机没有交互桌面时，截图很可能全黑——`vensim-selftest` 会如实失败
+  并在 `smoke_report.json` / `selftest_report.json` 里给出原因（这是预期行为，不是脚本误报）。真实桌面上的截图需在
+  带桌面的 Windows（或 Wine+Xvfb）上用 `vensim-selftest` / `manual` 核对。
+- PLE 不支持 `.cmd`/`.cin`/`.vgd` 脚本（仅 DSS），自检与快速上手过程只用键盘/工具操作。
+
 ## 结果怎么读
 
 `smoke_report.json` 字段：

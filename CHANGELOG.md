@@ -2,6 +2,14 @@
 
 ## 2.9.0
 
+真机实测并入（2027-01-01，Wine 11.23 便携前缀内真实 Vensim PLE 11.1.0 x64）
+- `vensim-info` 不再依赖 Windows 卸载注册表键：注册表缺失时继续查 Program Files / Program Files (x86) / %LOCALAPPDATA%\\Programs 下 Vensim* 目录的 `ven*.exe`（含 `venPLE64.exe`），新增登记文件 vrf 解析（偏移 0x3C 产品代码 0x270f=Academic Use Only / 0x63=Limited Time Evaluation、序列号、用户名、登记名、Fletcher 式校验值、PLE magic 0xba4c14c5、文件名版本 11.1.0）、`%APPDATA%\\Vensim\\venple.ini` 只读解析；版判不出时用有效 vrf 产品代码回退判 `ple`（edition_source=vrf_product_code），候选带 `registration`；输出增加 `vrfs`、`venple_ini`、`observed_on_real_vensim`（About 图标实测与官方矩阵差异，如 Sens2All 在 PLE About 亮起但门控仍按官方表）。
+- 驱动新增 `dismiss_dialog`（按按钮文字扫描可见顶层窗口用 BM_CLICK 点击，不依赖对话框标题）与 `click_at`（屏幕坐标单击，用于 Causes Strip 等工具栏图标）；`launch.args` 支持 `{model}` 占位符（实测 `venPLE64.exe <model.mdl>` 直接打开模型）。
+- 过程文件新增 `dismiss`（button/window/timeout/optional）与 `click_at` 动作；`vensim-selftest` 与 `quickstart_inventory_zh.json` 重写为 PLE 键盘/工具路线：启动带模型路径 → dismiss No（更新检查）→ Close（About）→ No（自动备份，如有）→ Ctrl+T → OK → Ctrl+U → OK → Ctrl+R → Causes Strip（坐标可调）→ 退出，仍不含 DSS 专属的 `command_script`。
+- 截图后端：`save_usable_image` 按 PrintWindow(PW_RENDERFULLCONTENT) → PrintWindow(0) → BitBlt 逐个尝试并做像素判定，全黑/全同色丢弃换下一个，全部不可用则抛 DriverError；`manual` 运行中任一步截图判定不可用即 `StepFailed`（全黑不当成功结果），`manual.json` 与 `capture` 输出记 `backend` 与 `attempts`。
+- 文档：VENSIM_EDITIONS.md 重写检测来源并新增真机观测节（About 图标与官方矩阵差异、启动对话框时序、PLE 可行操作、中文字体与 PNG 导出观察）；SMOKE_WINDOWS.md、README 中英、procedures/README.md 同步“已在 Wine 下真实 Vensim PLE 11.1.0 验证 / 真实 Windows 桌面尚未验证”。
+- 新增 `tests/test_vensim_real.py`（13 项：vrf 解析-有效/占位/过短、venple.ini、无注册表回退与 vrf 版本、启动对话框 dismiss 可选/必需超时、`{model}` 占位符、click_at、全黑截图失败、后端回退、自检过程与实测步骤一致）。
+
 目标驱动流程
 - 新命令 `goal run goal.json --output-dir DIR [--resume] [--check]`（别名 `vensim-goal`）：按目标规格顺序执行确定性阶段 plan → model → validate → calibrate（可选）→ study → export → manual（可选）→ report，每阶段有产物与通过判据（`goal_summary.json` 的 `stages.*.checks`），失败即停并保留已完成产物，`--resume` 在目标规格与输入未变时复用已通过阶段。
 - `diagnose` 的每个问题新增 `line` 字段（MDL 文件行号）：未定义变量、语法/编译错误、缺失单位、量纲矛盾、USE FLAG、草图中的断裂箭头/未标极性箭头/非原生云、数值异常与步长收敛都精确指向所在方程或草图记录行。

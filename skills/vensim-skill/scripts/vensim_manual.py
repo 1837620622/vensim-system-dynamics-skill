@@ -26,6 +26,7 @@ import time
 from pathlib import Path
 
 from mdl_document import MdlDocument, atomic_write, preflight_outputs
+from vensim_driver import StepFailed
 from vensim_editions import (
     CHECKED,
     EDITION_NAMES,
@@ -59,6 +60,8 @@ ACTION_KEYS = {
     "simulation_setup": {"type", "window"},
     "switch_view": {"type", "direction"},
     "command_script": {"type", "path", "window", "timeout"},
+    "dismiss": {"type", "button", "window", "timeout", "optional"},
+    "click_at": {"type", "x", "y"},
     "quit": {"type", "window"},
 }
 # 每类动作执行后的默认等待（秒）
@@ -77,6 +80,8 @@ ACTION_SETTLE = {
     "simulation_setup": 0.8,
     "switch_view": 0.6,
     "command_script": 3.0,
+    "dismiss": 0.8,
+    "click_at": 1.0,
     "quit": 0.8,
 }
 STEP_KEYS = {
@@ -119,6 +124,8 @@ ACTION_TEXT = {
     "simulation_setup": "进入 Simulation Setup（Ctrl+E）",
     "switch_view": "切换视图",
     "command_script": "打开并运行命令脚本（仅 Vensim DSS）",
+    "dismiss": "处理对话框（点击按钮）",
+    "click_at": "在屏幕坐标单击",
     "quit": "退出 Vensim",
 }
 
@@ -250,7 +257,19 @@ def _check_action_params(action: dict, where: str) -> None:
         raise ProcedureError(f"{where}: wait_seconds 需要非负的 seconds")
     if kind == "switch_view" and action.get("direction") not in {"next", "prev"}:
         raise ProcedureError(f"{where}: switch_view.direction 只能是 next 或 prev")
-    if kind in {"wait_window", "open_model", "launch", "command_script", "click"} and (
+    if kind == "dismiss":
+        if not isinstance(action.get("button"), str) or not action["button"].strip():
+            raise ProcedureError(f"{where}: dismiss 需要 button（按钮文字，如 No、Close、OK）")
+        if "window" in action and not isinstance(action["window"], str):
+            raise ProcedureError(f"{where}: dismiss.window 必须是正则字符串")
+        if "optional" in action and not isinstance(action["optional"], bool):
+            raise ProcedureError(f"{where}: dismiss.optional 必须是布尔值")
+    if kind == "click_at":
+        for key in ("x", "y"):
+            value = action.get(key)
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ProcedureError(f"{where}: click_at 需要整数 {key}（屏幕像素坐标）")
+    if kind in {"wait_window", "open_model", "launch", "command_script", "click", "dismiss"} and (
         "timeout" in action
         and (
             isinstance(action["timeout"], bool)
@@ -339,16 +358,36 @@ def execute_action(driver, action: dict, state: dict, base_dir: Path) -> str:
             raise ProcedureError(
                 "launch 步骤没有可用的 Vensim 可执行文件（用 vensim-info 检测或 --vensim-exe 指定）"
             )
-        driver.launch(str(exe), [str(item) for item in action.get("args", [])])
+        args = []
+        for item in action.get("args", []):
+            text = str(item)
+            if "{model}" in text:
+                model = state.get("model_path")
+                if not model:
+                    raise ProcedureError("launch.args 使用了 {model}，但没有模型路径")
+                text = text.replace("{model}", str(model))
+            args.append(text)
+        driver.launch(str(exe), args)
         state["window"] = driver.wait_window(window, timeout=float(action.get("timeout", 45.0)))
-        return f"启动 `{Path(exe).name}`" + (
-            f"，参数 {action['args']}" if action.get("args") else ""
-        )
+        return f"启动 `{Path(exe).name}`" + (f"，参数 {args}" if args else "")
     if kind == "wait_seconds":
         driver.wait(float(action["seconds"]))
         return f"等待 {action['seconds']:g} 秒"
     if kind == "screenshot":
         return "截取当前窗口"
+    if kind == "dismiss":
+        timeout = float(action.get("timeout", 10.0))
+        result = driver.dismiss_dialog(action["button"], action.get("window"), timeout)
+        if result is None:
+            if action.get("optional"):
+                return f"未出现含「{action['button']}」按钮的对话框（可选步骤，跳过）"
+            raise StepFailed(f"等待含「{action['button']}」按钮的对话框超时（{timeout:g} 秒）")
+        state["dialog_window"] = result.get("hwnd")
+        state.setdefault("dismissed", []).append(result)
+        return f"对话框「{result.get('title', '')}」点击「{action['button']}」"
+    if kind == "click_at":
+        driver.click_at(int(action["x"]), int(action["y"]))
+        return f"在屏幕坐标 ({action['x']}, {action['y']}) 单击"
     if kind == "wait_window":
         state["window"] = driver.wait_window(window, timeout=float(action.get("timeout", 30.0)))
         return f"等待窗口标题匹配 `{window}`"
@@ -725,7 +764,7 @@ def run_procedure(
     preflight_outputs(outputs, inputs)
     images_dir = output_dir / "images"
     images_dir.mkdir(parents=True, exist_ok=True)
-    state = {"window": None, "exe": exe}
+    state = {"window": None, "exe": exe, "model_path": str(model_path) if model_path else None}
     environment = _environment(edition, candidate, exe)
     manual = {
         "title": procedure["title"],
@@ -748,10 +787,12 @@ def run_procedure(
         shot_record = None
         want_shot = step.get("screenshot", kind != "wait_seconds")
         if want_shot:
-            window_handle = state.get("window")
-            if window_handle is None and state.get("window") is None:
-                window_handle = driver.wait_window(action.get("window", "Vensim"), timeout=10.0)
-                state["window"] = window_handle
+            window_handle = state.pop("dialog_window", None)
+            if window_handle is None:
+                window_handle = state.get("window")
+                if window_handle is None:
+                    window_handle = driver.wait_window(action.get("window", "Vensim"), timeout=10.0)
+                    state["window"] = window_handle
             safe_id = re.sub(r"[^\w-]+", "_", step["id"])[:40].strip("_") or "step"
             filename = f"{step['index']:02d}_{safe_id}.png"
             image_path = images_dir / filename
@@ -760,11 +801,19 @@ def run_procedure(
                 raise ProcedureError(f"第 {step['index']:02d} 步没有生成截图文件: {image_path}")
             width, height = png_dimensions(image_path)
             quality = _screenshot_quality(image_path)
+            if quality is not None and quality["usable"] is False:
+                # 全黑或全同色的截图不能当成功结果：直接判这一步失败
+                raise StepFailed(
+                    f"第 {step['index']:02d} 步截图不可用：{quality['message']}；"
+                    "全黑或全同色的截图不能当成成功结果"
+                )
             shot_record = {
                 "file": f"images/{filename}",
                 "width": width,
                 "height": height,
                 "sha256": hashlib.sha256(image_path.read_bytes()).hexdigest(),
+                "backend": info.get("backend"),
+                "attempts": info.get("attempts"),
                 "usable": quality["usable"] if quality else None,
                 "quality_note": quality["message"] if quality else "未安装 Pillow，未检查是否全黑",
             }
@@ -914,6 +963,8 @@ def command_capture(args) -> int:
             "height": height,
             "sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
             "window": args.window,
+            "backend": info.get("backend"),
+            "attempts": info.get("attempts"),
             "usable": quality["usable"] if quality else None,
             "note": quality["message"] if quality else "未安装 Pillow，未检查是否全黑",
         }
@@ -926,53 +977,128 @@ def command_capture(args) -> int:
 
 
 def selftest_procedure() -> dict:
-    """内置真机自检过程：打开自带示例模型，Check、Units、仿真、截图、退出。"""
+    """内置真机自检过程（键盘/工具路线，PLE 可用）：打开示例 → 关启动对话框 → Check → Units → 仿真 → 退出。"""
     return validate_procedure(
         {
             "schema": 1,
             "title": "Vensim 自检（vensim-skill）",
-            "subtitle": "打开示例模型 → Check Model → Units Check → 仿真 → 截图 → 退出",
+            "subtitle": "启动并打开示例 → 关闭启动对话框 → Check Model → Units Check → 仿真 → 退出",
             "description": (
-                "由 vensim-selftest 生成的冒烟手册：逐步驱动本机 Vensim，核对每一步窗口响应并保存截图。"
-                "截图真实来自本机 Vensim 窗口，可用作操作手册的起点。"
+                "由 vensim-selftest 生成的真机冒烟手册。按真实 Vensim PLE 11.1.0 上实测的操作顺序编写："
+                "命令行带模型路径直接打开；每次启动先关更新检查提示（No）与 About（Close）；"
+                "Ctrl+T / Ctrl+U / Ctrl+R。只用到键盘操作，PLE 就能跑（命令脚本仅 DSS，不在此过程里）。"
             ),
             "author": "vensim-skill",
             "model": "assets/examples/inventory_zh.mdl",
             "steps": [
                 {
                     "id": "launch",
-                    "title": "启动 Vensim",
-                    "action": {"type": "launch"},
-                    "instruction": "启动本机 Vensim（可由 vensim-info 检测到的可执行文件或 --vensim-exe 指定）。",
-                    "expect": "出现 Vensim 主窗口。",
+                    "title": "启动 Vensim 并打开示例模型",
+                    "action": {"type": "launch", "args": ["{model}"]},
+                    "instruction": "启动本机 Vensim；命令行参数直接带上示例模型路径（实测 venPLE64.exe <model.mdl> 可直接打开）。",
+                    "expect": "出现 Vensim 主窗口；约 4–8 秒后弹出更新检查提示与 About 窗口。",
                 },
                 {
-                    "id": "open",
-                    "title": "打开示例模型",
-                    "action": {"type": "open_model", "path": "assets/examples/inventory_zh.mdl"},
-                    "instruction": "按 Ctrl+O 打开仓库自带的库存补货示例模型 inventory_zh.mdl。",
-                    "expect": "主窗口标题显示模型名，画布显示存量流量图。",
+                    "id": "dismiss_updates",
+                    "title": "关闭更新检查提示",
+                    "action": {
+                        "type": "dismiss",
+                        "button": "No",
+                        "window": ".*",
+                        "timeout": 15,
+                        "optional": True,
+                    },
+                    "instruction": "每次启动固定弹出「Would you like to check for updates every time Vensim starts?」，点 No。",
+                    "expect": "提示消失；若该偏好已关闭则不出现。",
+                },
+                {
+                    "id": "dismiss_about",
+                    "title": "关闭 About 窗口",
+                    "action": {
+                        "type": "dismiss",
+                        "button": "Close",
+                        "window": ".*",
+                        "timeout": 15,
+                        "optional": True,
+                    },
+                    "instruction": "在 About 对话框点 Close。",
+                    "expect": "About 关闭，露出主窗口。",
+                },
+                {
+                    "id": "dismiss_autosave",
+                    "title": "处理自动备份提示（如有）",
+                    "action": {
+                        "type": "dismiss",
+                        "button": "No",
+                        "window": ".*",
+                        "timeout": 3,
+                        "optional": True,
+                    },
+                    "instruction": "模型目录有 *.3vmfx 自动备份时 Vensim 会问是否打开备份，选 No；没有该提示时跳过。",
+                    "expect": "无自动备份提示，或已选 No。",
+                },
+                {
+                    "id": "main",
+                    "title": "等待主窗口可操作",
+                    "action": {"type": "wait_window", "window": "Vensim.*:.*:", "timeout": 30},
+                    "instruction": "等待主窗口标题变成「Vensim … : 模型名 : Workbench Variable : 变量」。",
+                    "expect": "主窗口标题含模型名与 Workbench Variable。",
+                    "screenshot": True,
                 },
                 {
                     "id": "check",
                     "title": "Check Model",
                     "action": {"type": "check_model"},
                     "instruction": "按 Ctrl+T（Model > Check Model）。",
-                    "expect": "弹出检查结果窗口，没有错误提示。",
+                    "expect": "弹出「Model is OK.」对话框。",
+                },
+                {
+                    "id": "dismiss_check",
+                    "title": "关闭 Check Model 结果框",
+                    "action": {
+                        "type": "dismiss",
+                        "button": "OK",
+                        "window": ".*",
+                        "timeout": 8,
+                        "optional": True,
+                    },
+                    "instruction": "Check Model 结果对话框点 OK。",
+                    "expect": "结果框关闭。",
                 },
                 {
                     "id": "units",
                     "title": "Units Check",
                     "action": {"type": "units_check"},
                     "instruction": "按 Ctrl+U（Model > Units Check）。",
-                    "expect": "弹出单位检查结果窗口，没有量纲错误。",
+                    "expect": "弹出「Units are OK」或单位错误列表。",
+                },
+                {
+                    "id": "dismiss_units",
+                    "title": "关闭 Units Check 结果框",
+                    "action": {
+                        "type": "dismiss",
+                        "button": "OK",
+                        "window": ".*",
+                        "timeout": 8,
+                        "optional": True,
+                    },
+                    "instruction": "Units Check 结果对话框点 OK。",
+                    "expect": "结果框关闭。",
                 },
                 {
                     "id": "run",
                     "title": "运行仿真",
                     "action": {"type": "run_simulation"},
-                    "expect": "工具栏 Run 后生成运行结果（Current 数据集）。",
-                    "instruction": "按 Ctrl+R（模拟工具栏 Run 按钮）。",
+                    "instruction": "按 Ctrl+R（工具栏 Run）。",
+                    "expect": "生成运行结果（current.vdfx / Current 数据集）。",
+                },
+                {
+                    "id": "quit",
+                    "title": "退出 Vensim",
+                    "action": {"type": "quit"},
+                    "instruction": "按 Alt+F4 关闭主窗口。",
+                    "expect": "Vensim 进程退出。",
+                    "screenshot": False,
                 },
             ],
         }

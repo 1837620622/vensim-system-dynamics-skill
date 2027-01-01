@@ -34,7 +34,9 @@
 
 | `type` | 参数 | 说明 | 版本 |
 | --- | --- | --- | --- |
-| `launch` | `exe?` `args?` `window?` `timeout?` | 启动 Vensim 并等待窗口 | 全部 |
+| `launch` | `exe?` `args?` `window?` `timeout?` | 启动 Vensim 并等待窗口；`args` 里可用 `{model}` 占位符传入模型路径（实测 `venPLE64.exe <model.mdl>` 可直接打开模型） | 全部 |
+| `dismiss` | `button` `window?` `timeout?` `optional?` | 等待含指定按钮文字的对话框（弹窗标题可为任意，`window` 是标题正则，缺省/`.*` 扫描所有可见窗口）并点击该按钮，返回对话框标题与句柄；`optional: true` 时没出现则该步跳过（用于启动时的更新检查 No、About Close、自动备份 No、各结果框 OK） | 全部 |
+| `click_at` | `x` `y` | 在屏幕像素坐标左键单击（工具栏图标如 Causes Strip 没有文字按钮；坐标随字体/DPI 变化，在 `instruction`/`notes` 里写明实测值） | 全部 |
 | `open_model` | `path` `window?` `timeout?` | Ctrl+O 打开模型 | 全部 |
 | `hotkey` | `keys`（如 `ctrl+o`、`alt+f4`、`pagedown`） | 发送快捷键 | 全部 |
 | `type` | `text` | 输入文字（Unicode） | 全部 |
@@ -52,7 +54,14 @@
 
 快捷键取自 Ventana 官方 Keyboard Shortcuts 页面（Ctrl+O 打开、Ctrl+R 仿真、Ctrl+T Check Model、Ctrl+U Units Check、Ctrl+E 进入 simulation setup、PageUp/PageDown 切换视图）。
 
+## 真机实测顺序与截图判定（2027-01-01，Wine 下真实 Vensim PLE 11.1.0）
+
+- 每次启动约 4–8 秒后固定弹出「Would you like to check for updates every time Vensim starts?」（Yes/No，带 Check for updates on startup 复选框）与 About（Close）；模型目录有 `*.3vmfx` 自动备份时打开模型前还会问是否打开备份。过程开头用 `dismiss` 依次点 No → Close → No（都设 `optional: true`）。
+- PLE 上的可行操作：命令行带模型路径打开模型、Ctrl+T、Ctrl+U、Ctrl+R、选中变量后点左侧 Causes Strip（本环境坐标约 (16, 395)）、图窗口 Ctrl+S 存 PNG。PLE 不支持命令脚本（`.cmd`）、变更文件（`.cin`）与独立 `.vgd` 图集，过程文件在 PLE 上不要写 `command_script` 步骤（门控也会拒绝）。
+- 截图后端按 PrintWindow(PW_RENDERFULLCONTENT) → PrintWindow(0) → BitBlt 依次尝试，每次对像素做判定；全黑或全同色的图丢弃并换下一个后端，全部不可用则该步失败（不会把全黑图当成功截图）。`manual.json` 每张截图记录 `backend`（实际用的后端）与 `attempts`（每个后端的判定结果）。已知事实：Wine 下 Windows 侧 `PIL.ImageGrab.grab()` 得到全黑，所以不用它。
+- 屏幕上的图表标题可能是方块（Vensim 在 Wine 下不回退中文字体），同一窗口 Ctrl+S 保存出的 PNG 中文标题正常。
+
 ## 示例
 
-- [selftest.json](selftest.json)：`vensim-selftest` 使用的自检过程。
-- [quickstart_inventory_zh.json](quickstart_inventory_zh.json)：库存补货示例的分步操作手册（只需 PLE 功能）。
+- [selftest.json](selftest.json)：`vensim-selftest` 使用的自检过程（11 步，键盘路线，PLE 可用）。
+- [quickstart_inventory_zh.json](quickstart_inventory_zh.json)：库存补货示例的 PLE 分步操作手册（12 步，含启动对话框与 Causes Strip）。

@@ -202,7 +202,7 @@ cd vensim-system-dynamics-skill/skills/vensim-skill
 
 ## Vensim 真机操作手册与截图（Windows）
 
-需要本机安装 Vensim（任选 PLE/PLE+/Professional/DSS）。`vensim-info` 读取 Windows 卸载注册表键与可执行文件版本资源（或 macOS 的 app plist）判断版本与版本类型，并用 Ventana 官方功能对照表做门控（官方矩阵、快捷键与检测来源见 [VENSIM_EDITIONS.md](skills/vensim-skill/references/VENSIM_EDITIONS.md)）：
+需要本机安装 Vensim（任选 PLE/PLE+/Professional/DSS）。`vensim-info` 的检测来源：Windows 卸载注册表键（可选，缺失不报错）、Program Files / Program Files (x86) / %LOCALAPPDATA%\Programs 下 `Vensim*` 目录里的可执行文件（含 `venPLE64.exe`）、`%PUBLIC%\Vensim\PLE\*.vrf` 登记文件（产品代码 0x270f=Academic Use Only / 0x63=Limited Time Evaluation、序列号、用户名、登记名、校验值）与 `%APPDATA%\Vensim\venple.ini`，以及可执行文件版本资源；再用 Ventana 官方功能对照表做门控（官方矩阵、快捷键、检测格式与差异见 [VENSIM_EDITIONS.md](skills/vensim-skill/references/VENSIM_EDITIONS.md)）：
 
 ```bash
 ./skill.sh vensim-info                                        # 列出安装、版本、版本类型与能力/缺失功能
@@ -212,10 +212,11 @@ cd vensim-system-dynamics-skill/skills/vensim-skill
 ./skill.sh manual assets/procedures/quickstart_inventory_zh.json --check --edition ple   # 任意平台可做的静态校验与门控
 ```
 
-- 过程文件（[assets/procedures/README.md](skills/vensim-skill/assets/procedures/README.md)）逐步写明动作（启动、打开模型、快捷键、输入、点击按钮、等待窗口、Check Model、Units Check、Simulation Setup、运行仿真、切视图、命令脚本、退出）、操作说明和预期结果；每一步后按编号保存无损 PNG 截图。
+- 过程文件（[assets/procedures/README.md](skills/vensim-skill/assets/procedures/README.md)）逐步写明动作（启动并带模型路径打开、`dismiss` 按按钮文字处理启动对话框、快捷键、输入、点击按钮、屏幕坐标点击、等待窗口、Check Model、Units Check、Simulation Setup、运行仿真、切视图、命令脚本、退出）、操作说明和预期结果；每一步后按编号保存 PNG 截图。实测每次启动约 4–8 秒会先弹更新检查提示（点 No）和 About（点 Close），带 `*.3vmfx` 自动备份的模型还会问是否打开备份，过程开头先依次点掉。
+- 截图后端可替换：按 PrintWindow(PW_RENDERFULLCONTENT) → PrintWindow(0) → BitBlt 依次尝试并逐张做像素判定，全黑或全同色的图丢弃并换下一个，全部不可用则该步失败（不会把全黑图当成功截图）；`manual.json` 记 `backend` 与 `attempts`。
 - `manual` 生成 `manual.md`、`manual.html`、`manual.json` 和 `images/NN_*.png`，并附模型参数表（时间设置、存量初值、数值常量、单位）、模型 SHA-256 与运行环境。失败即停并指出卡在哪一步。
-- 版本门控：DSS 专属动作（命令脚本）在 PLE/PLE+/Professional 上直接报错并列出官方依据；`.cin` 变更文件与独立 `.vgd` 图集的版本限制同样按官方文档提示。
-- 边界：`capture`/`manual`/`vensim-selftest` 的真实窗口驱动只在 Windows 上可用，本仓库的 CI 与测试环境没有 Vensim，只验证了过程解析、版本门控、手册组装与错误路径（假驱动）；首次在真机上使用请先跑 `vensim-selftest`。GitHub Actions 的 Windows 主机可跑可选冒烟测试，见 [docs/SMOKE_WINDOWS.md](docs/SMOKE_WINDOWS.md)。
+- 版本门控：DSS 专属动作（命令脚本）在 PLE/PLE+/Professional 上直接报错并列出官方依据；`.cin` 变更文件与独立 `.vgd` 图集的版本限制同样按官方文档提示。快速上手与自检过程只用键盘/工具步骤，PLE 可直接用。
+- 边界（已核实范围）：已在 Wine 11.23 下的真实 Vensim PLE 11.1.0 x64 验证了 About/登记、命令行打开中文模型、Ctrl+T/U/R、Causes Strip、图窗口 Ctrl+S 存 PNG 与启动对话框；真实 Windows 桌面尚未验证，仓库 CI 用假驱动（FakeDriver）验证编排、门控、截图判定与手册组装。首次在真机使用请先跑 `vensim-selftest`。GitHub Actions 的 Windows 主机可跑可选冒烟测试，见 [docs/SMOKE_WINDOWS.md](docs/SMOKE_WINDOWS.md)。
 
 ## 排版规则
 

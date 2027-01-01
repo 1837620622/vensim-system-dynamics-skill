@@ -3,9 +3,11 @@
 这个模块只负责最基本的窗口操作：启动进程、按标题找窗口、激活窗口、发送快捷键和
 Unicode 文字、按按钮文字点击对话框按钮、截取窗口 PNG。完整步骤编排在 vensim_manual.py。
 
-本仓库的测试环境没有 Vensim 和 Windows 桌面，真实驱动没有在真机上执行过；
-测试用假驱动（FakeDriver）验证编排、门控、截图文件与手册组装。首次在真机使用时
-请先运行 `vensim-selftest`，它会逐步报告哪一步成功、哪一步失败。
+已核对的事实（2027-01-01）：真实 Vensim PLE 11.1.0 x64 曾在便携 Wine 11.23 前缀里跑通
+「命令行带 .mdl 打开 → Ctrl+T/U/R → Causes Strip → 图窗口 Ctrl+S 存 PNG」，并确认每次启动约 4–8 秒后
+固定弹出更新检查提示（Yes/No）与 About（Close），Wine 下 Windows 侧 ImageGrab 抓到的是全黑。
+真实 Windows 桌面环境尚未验证；本仓库 CI 用假驱动（FakeDriver）验证编排、门控、截图判定与手册组装。
+首次在真机使用时请先运行 `vensim-selftest`，它会逐步报告哪一步成功、哪一步失败。
 """
 
 from __future__ import annotations
@@ -54,6 +56,56 @@ def image_is_uniform(path: Path, tolerance: int = 3) -> tuple[bool, str]:
     return True, f"截图有内容（灰度 {low}–{high}，{width}×{height}）"
 
 
+def save_usable_image(candidates, path: Path, tolerance: int = 3) -> dict:
+    """按顺序接纳截图结果 [(backend, PIL.Image 或 Exception)]，跳过全黑/全同色，写出第一张可用图像。
+
+    全部候选都不可用时抛 DriverError：全黑或全同色的图像不能当成功截图。
+    """
+    try:
+        from PIL import Image  # noqa: F401 - 确认依赖可用
+    except ImportError as exc:  # pragma: no cover - 取决于可选依赖
+        raise DriverUnavailable("窗口截图需要 Pillow（requirements/constraints.txt）") from exc
+    path = Path(path)
+    attempts = []
+    for backend, payload in candidates:
+        if isinstance(payload, Exception):
+            attempts.append(
+                {"backend": backend, "ok": False, "reason": f"{type(payload).__name__}: {payload}"}
+            )
+            continue
+        gray = payload.convert("L")
+        low, high = gray.getextrema()
+        width, height = payload.size
+        if low == high:
+            attempts.append(
+                {
+                    "backend": backend,
+                    "ok": False,
+                    "reason": f"图像全同色（灰度 {low}，{width}×{height}）",
+                }
+            )
+            continue
+        if high - low <= tolerance and high <= 8:
+            attempts.append(
+                {
+                    "backend": backend,
+                    "ok": False,
+                    "reason": f"图像接近全黑（灰度 {low}–{high}，{width}×{height}）",
+                }
+            )
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload.save(path, format="PNG")
+        attempts.append(
+            {"backend": backend, "ok": True, "reason": f"灰度 {low}–{high}，{width}×{height}"}
+        )
+        return {"backend": backend, "width": width, "height": height, "attempts": attempts}
+    raise DriverError(
+        "没有可用的截图（全黑或全同色的图像不能当成功截图）："
+        + "；".join(f"{item['backend']}: {item['reason']}" for item in attempts)
+    )
+
+
 class BaseDriver:
     """驱动接口说明；真实驱动与测试假驱动都实现这些方法。"""
 
@@ -78,6 +130,17 @@ class BaseDriver:
         raise NotImplementedError
 
     def screenshot(self, path: Path, window=None) -> dict:  # pragma: no cover
+        raise NotImplementedError
+
+    def dismiss_dialog(self, button_label: str, window_pattern=None, timeout: float = 10.0):
+        """等待标题匹配 window_pattern（None 表示任意窗口）且含指定按钮的对话框并点击它。
+
+        返回 {"hwnd", "title", "button"}；超时未出现返回 None。
+        """
+        raise NotImplementedError
+
+    def click_at(self, x: int, y: int) -> None:  # pragma: no cover
+        """在屏幕坐标 (x, y) 处单击左键（用于工具栏按钮等没有文字按钮的界面）。"""
         raise NotImplementedError
 
     def wait(self, seconds: float) -> None:  # pragma: no cover
@@ -199,6 +262,84 @@ class WindowsDriver(BaseDriver):
         callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
         self.user32.EnumWindows(callback_type(callback), 0)
         return windows
+
+    def visible_windows(self) -> list[tuple[int, str]]:
+        """当前所有可见顶层窗口 [(hwnd, 标题)]，包括标题为空的对话框。"""
+        import ctypes
+
+        windows = []
+
+        def callback(hwnd, _lparam):
+            if not self.user32.IsWindowVisible(hwnd):
+                return True
+            length = self.user32.GetWindowTextLengthW(hwnd)
+            buffer = ctypes.create_unicode_buffer(length + 1)
+            if length:
+                self.user32.GetWindowTextW(hwnd, buffer, length + 1)
+            windows.append((int(hwnd), buffer.value.strip()))
+            return True
+
+        callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        self.user32.EnumWindows(callback_type(callback), 0)
+        return windows
+
+    def _find_child_button(self, parent_hwnd: int, wanted: str):
+        """在顶层窗口的子窗口里找文字匹配的按钮（去掉 & 助记符，包含匹配）；返回子窗口句柄或 None。"""
+        import ctypes
+
+        wanted_clean = wanted.strip().lower().lstrip("&")
+        found = []
+
+        def callback(hwnd, _lparam):
+            length = self.user32.GetWindowTextLengthW(hwnd)
+            if length > 0:
+                buffer = ctypes.create_unicode_buffer(length + 1)
+                self.user32.GetWindowTextW(hwnd, buffer, length + 1)
+                text = buffer.value.strip().lower().replace("&", "")
+                text_clean = text.lstrip("&")
+                if text_clean and (
+                    text_clean == wanted_clean
+                    or wanted_clean in text_clean
+                    or text_clean in wanted_clean
+                ):
+                    found.append(int(hwnd))
+                    return False
+            return True
+
+        callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        self.user32.EnumChildWindows(parent_hwnd, callback_type(callback), 0)
+        return found[0] if found else None
+
+    def dismiss_dialog(self, button_label: str, window_pattern=None, timeout: float = 10.0):
+        """扫描可见顶层窗口（按需过滤标题），找含 button_label 的按钮并 BM_CLICK。
+
+        每次启动 Vensim 会弹「更新检查 Yes/No」与「About Close」，打开带 *.3vmfx 的模型还会弹自动备份询问；
+        对话框标题随版本/语言变化，所以默认扫描所有可见窗口，只按按钮文字识别。
+        """
+        import re as _re
+
+        regex = _re.compile(window_pattern, _re.IGNORECASE) if window_pattern else None
+        deadline = time.monotonic() + max(0.0, timeout)
+        while True:
+            for hwnd, title in self.visible_windows():
+                if regex is not None and not regex.search(title or ""):
+                    continue
+                button = self._find_child_button(hwnd, button_label)
+                if button is not None:
+                    self.user32.SendMessageW(button, 0x00F5, 0, 0)  # BM_CLICK
+                    self.wait(self.settle_seconds)
+                    return {"hwnd": hwnd, "title": title or "", "button": button_label}
+            if time.monotonic() >= deadline:
+                return None
+            self.wait(0.4)
+
+    def click_at(self, x: int, y: int) -> None:
+        """把鼠标移到屏幕坐标 (x, y) 并单击左键（Vensim 工具栏图标如 Causes Strip 没有文字按钮）。"""
+        self.user32.SetCursorPos(int(x), int(y))
+        self.wait(0.15)
+        self.user32.mouse_event(0x0002, 0, 0, 0, 0)  # LEFTDOWN
+        self.user32.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
+        self.wait(self.settle_seconds)
 
     def find_window(self, pattern: str, timeout: float = 30.0):
         regex = re.compile(pattern, re.IGNORECASE)
@@ -328,14 +469,74 @@ class WindowsDriver(BaseDriver):
         self.wait(self.settle_seconds)
 
     # -- 截图 -------------------------------------------------------------
-    def screenshot(self, path: Path, window=None) -> dict:
+    def _grab_window_image(self, hwnd: int, width: int, height: int, print_flag):
+        """用 PrintWindow（PW_RENDERFULLCONTENT / 0）或 BitBlt 抓取窗口像素，返回 PIL 图像。"""
         import ctypes
         from ctypes import wintypes
 
+        from PIL import Image
+
+        hdc_window = self.user32.GetWindowDC(hwnd)
+        hdc_memory = self.gdi32.CreateCompatibleDC(hdc_window)
+        bitmap = self.gdi32.CreateCompatibleBitmap(hdc_window, width, height)
+        old = self.gdi32.SelectObject(hdc_memory, bitmap)
         try:
-            from PIL import Image
-        except ImportError as exc:  # pragma: no cover - 取决于可选依赖
-            raise DriverUnavailable("窗口截图需要 Pillow（requirements/constraints.txt）") from exc
+            if print_flag is not None:
+                printed = self.user32.PrintWindow(hwnd, hdc_memory, print_flag)
+                if not printed:
+                    raise DriverError(f"PrintWindow(flag={print_flag}) 返回 0")
+            else:
+                if not self.gdi32.BitBlt(
+                    hdc_memory, 0, 0, width, height, hdc_window, 0, 0, 0x00CC0020
+                ):
+                    raise DriverError("BitBlt 失败")
+
+            class BITMAPINFOHEADER(ctypes.Structure):
+                _fields_ = [
+                    ("biSize", wintypes.DWORD),
+                    ("biWidth", wintypes.LONG),
+                    ("biHeight", wintypes.LONG),
+                    ("biPlanes", wintypes.WORD),
+                    ("biBitCount", wintypes.WORD),
+                    ("biCompression", wintypes.DWORD),
+                    ("biSizeImage", wintypes.DWORD),
+                    ("biXPelsPerMeter", wintypes.LONG),
+                    ("biYPelsPerMeter", wintypes.LONG),
+                    ("biClrUsed", wintypes.DWORD),
+                    ("biClrImportant", wintypes.DWORD),
+                ]
+
+            header = BITMAPINFOHEADER()
+            header.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+            header.biWidth = width
+            header.biHeight = -height  # 负值表示自上而下
+            header.biPlanes = 1
+            header.biBitCount = 32
+            header.biCompression = 0  # BI_RGB
+            buffer = ctypes.create_string_buffer(width * height * 4)
+            lines = self.gdi32.GetDIBits(
+                hdc_memory, bitmap, 0, height, buffer, ctypes.byref(header), 0
+            )
+            if lines == 0:
+                raise DriverError("GetDIBits 没有取到像素")
+            return Image.frombuffer("RGBA", (width, height), buffer, "raw", "BGRA", 0, 1).convert(
+                "RGB"
+            )
+        finally:
+            self.gdi32.SelectObject(hdc_memory, old)
+            self.gdi32.DeleteObject(bitmap)
+            self.gdi32.DeleteDC(hdc_memory)
+            self.user32.ReleaseDC(hwnd, hdc_window)
+
+    def screenshot(self, path: Path, window=None) -> dict:
+        """截图并返回元数据：优先 PrintWindow(PW_RENDERFULLCONTENT)，其次 PrintWindow(0)、BitBlt。
+
+        每个候选都做像素判定（全黑/全同色即丢弃），全部不可用时抛 DriverError，不写出坏图。
+        返回值带 backend（实际使用的后端）与 attempts（每个候选的判定结果）。
+        """
+        import ctypes
+        from ctypes import wintypes
+
         if window is None:
             window = self.find_window("Vensim", timeout=5.0)
         hwnd = window if isinstance(window, int) else self.find_window(window)
@@ -346,58 +547,29 @@ class WindowsDriver(BaseDriver):
         width, height = rect.right - rect.left, rect.bottom - rect.top
         if width <= 0 or height <= 0:
             raise DriverError(f"窗口尺寸异常: {width}×{height}")
+        candidates = []
+        for backend, flag in (
+            ("printwindow_pw_renderfullcontent", 2),
+            ("printwindow", 0),
+            ("bitblt", None),
+        ):
+            try:
+                image = self._grab_window_image(hwnd, width, height, flag)
+                from PIL import Image  # noqa: F401 - 确认依赖
 
-        hdc_window = self.user32.GetWindowDC(hwnd)
-        hdc_memory = self.gdi32.CreateCompatibleDC(hdc_window)
-        bitmap = self.gdi32.CreateCompatibleBitmap(hdc_window, width, height)
-        old = self.gdi32.SelectObject(hdc_memory, bitmap)
-        printed = self.user32.PrintWindow(hwnd, hdc_memory, 2)  # PW_RENDERFULLCONTENT
-        if not printed:
-            self.gdi32.BitBlt(hdc_memory, 0, 0, width, height, hdc_window, 0, 0, 0x00CC0020)
-
-        class BITMAPINFOHEADER(ctypes.Structure):
-            _fields_ = [
-                ("biSize", wintypes.DWORD),
-                ("biWidth", wintypes.LONG),
-                ("biHeight", wintypes.LONG),
-                ("biPlanes", wintypes.WORD),
-                ("biBitCount", wintypes.WORD),
-                ("biCompression", wintypes.DWORD),
-                ("biSizeImage", wintypes.DWORD),
-                ("biXPelsPerMeter", wintypes.LONG),
-                ("biYPelsPerMeter", wintypes.LONG),
-                ("biClrUsed", wintypes.DWORD),
-                ("biClrImportant", wintypes.DWORD),
-            ]
-
-        header = BITMAPINFOHEADER()
-        header.biSize = ctypes.sizeof(BITMAPINFOHEADER)
-        header.biWidth = width
-        header.biHeight = -height  # 负值表示自上而下
-        header.biPlanes = 1
-        header.biBitCount = 32
-        header.biCompression = 0  # BI_RGB
-        buffer = ctypes.create_string_buffer(width * height * 4)
-        lines = self.gdi32.GetDIBits(hdc_memory, bitmap, 0, height, buffer, ctypes.byref(header), 0)
-        self.gdi32.SelectObject(hdc_memory, old)
-        self.gdi32.DeleteObject(bitmap)
-        self.gdi32.DeleteDC(hdc_memory)
-        self.user32.ReleaseDC(hwnd, hdc_window)
-        if lines == 0:
-            raise DriverError("GetDIBits 没有取到像素")
-
-        image = Image.frombuffer("RGBA", (width, height), buffer, "raw", "BGRA", 0, 1).convert(
-            "RGB"
-        )
+                candidates.append((backend, image))
+            except Exception as exc:  # noqa: BLE001 - 记录失败原因后尝试下一个后端
+                candidates.append((backend, exc))
         path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        image.save(path, format="PNG")
+        info = save_usable_image(candidates, path)
         data = path.read_bytes()
         return {
             "path": str(path),
-            "width": width,
-            "height": height,
+            "width": info["width"],
+            "height": info["height"],
             "hwnd": int(hwnd),
+            "backend": info["backend"],
+            "attempts": info["attempts"],
             "sha256": hashlib.sha256(data).hexdigest(),
         }
 
@@ -453,6 +625,22 @@ def _load_windlls():
             ctypes.c_ssize_t,
         ]
         user32.SendMessageW.restype = ctypes.c_ssize_t
+        user32.EnumChildWindows.argtypes = [
+            wintypes.HWND,
+            ctypes.c_void_p,
+            ctypes.c_ssize_t,
+        ]
+        user32.EnumChildWindows.restype = wintypes.BOOL
+        user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+        user32.SetCursorPos.restype = wintypes.BOOL
+        user32.mouse_event.argtypes = [
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_size_t,
+        ]
+        user32.mouse_event.restype = None
         gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
         gdi32.CreateCompatibleDC.restype = wintypes.HDC
         gdi32.CreateCompatibleBitmap.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]

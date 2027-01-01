@@ -34,6 +34,54 @@ SOURCES = {
     "ple_models": "https://www.vensim.com/documentation/usr19_using_models_with_vensim_ple.html",
     "shortcuts": "https://vensim.com/documentation/shortcuts.html",
     "supported_commands": "https://www.vensim.com/documentation/ref_cmd_supported.html",
+    "wine_observed": "本地便携 Wine 11.23 前缀内真实 Vensim PLE 11.1.0 x64 实测（2027-01-01，见 VENSIM_EDITIONS.md 第 4 节）",
+}
+
+# 真实 Vensim PLE 11.1.0（Wine 11.23 便携前缀）上观察到的登记/功能/启动对话框事实，供检测与门控参考。
+WINE_OBSERVED = {
+    "checked": "2027-01-01",
+    "environment": (
+        "便携 Wine 11.23 前缀内真实 Vensim PLE 11.1.0 x64（Build TK-2026-11-20.561，"
+        "Serial Number 9999，Registered To: Academic Use Only，Company: Chuankang）"
+    ),
+    "install_layout": [
+        "C:\\Program Files\\Vensim PLE x64\\venPLE64.exe",
+        "C:\\Users\\Public\\Vensim\\PLE\\en11010000.vrf",
+        "%APPDATA%\\Vensim\\venple.ini（首次启动自动创建，[vensim] 段）",
+    ],
+    "about_enabled": ["SyntheSim", "Causal Tracing", "Sens2All", "XMILE"],
+    "about_disabled": [
+        "MCMC",
+        "Heart of the System",
+        "Kalman filtering",
+        "Multi-core",
+        "User interfaces",
+        "Publish to web",
+        "DLL",
+        "External functions",
+        "ODBC",
+        "External data",
+        "Optimisation",
+    ],
+    "about_obscured": ["第一行中间的 R/C 一带被更新提示框遮住，无法辨认"],
+    "differences_from_chart": [
+        "SyntheSim：官方对照表 PLE 标可用，About 图标亮，两者一致。",
+        "Sens2All：官方对照表把敏感性/Monte Carlo 列为 PLE+ 以上，但 PLE 11.1.0 的 About 里 Sens2All 图标亮起；"
+        "本工具门控仍按官方对照表保守处理（sensitivity_monte_carlo 需要 PLE+）。",
+        "MCMC、Kalman filtering、Multi-core、Optimisation、DLL、External data、Publish to web、"
+        "External functions、ODBC 在 PLE 的 About 里置灰，与官方对照表一致。",
+    ],
+    "startup_dialogs": (
+        "每次启动约 4–8 秒后弹出「Would you like to check for updates every time Vensim starts?」"
+        "（Yes/No，另带已勾选的 Check for updates on startup 复选框，可选 No 关闭检查）与 About（Close）；"
+        "模型目录有 *.3vmfx 自动备份时打开模型前还会询问是否打开备份。"
+    ),
+    "confirmed_actions": (
+        "命令行 venPLE64.exe <model.mdl> 直接打开模型；Ctrl+T →「Model is OK.」；Ctrl+U →「Units are OK」"
+        "或错误计数；Ctrl+R 运行生成 current.vdfx；选中变量后点左侧 Causes Strip 出堆叠结果图；"
+        "图窗口 Ctrl+S 保存 PNG（导出的 PNG 中文标题正常，屏幕上的图表标题为方块，因 Vensim 自身不回退中文字体）。"
+    ),
+    "verified_scope": "以上在 Wine 下真实 Vensim PLE 11.1.0 上验证；真实 Windows 桌面环境尚未验证。",
 }
 
 EDITIONS = ("ple", "ple+", "pro", "dss", "reader", "unknown")
@@ -134,7 +182,12 @@ def edition_from_text(text: str) -> str:
         return "pro"
     if "ple plus" in value or "pleplus" in value or "ple+" in value or "ple_plus" in value:
         return "ple+"
-    if re.search(r"\bple\b", value) or "personal learning" in value or "vensimple" in value:
+    if (
+        "venple" in value
+        or re.search(r"\bple\b", value)
+        or "personal learning" in value
+        or "vensimple" in value
+    ):
         return "ple"
     return "unknown"
 
@@ -315,14 +368,236 @@ def _windows_registry_entries() -> list[dict]:
 def _find_exe_in_dir(folder: Path) -> list[Path]:
     candidates = []
     if folder.is_dir():
-        candidates.extend(sorted(folder.glob("vensim*.exe")))
-        candidates.extend(sorted(folder.glob("Vensim*.exe")))
+        for pattern in ("vensim*.exe", "Vensim*.exe", "venPLE*.exe", "ven*.exe"):
+            candidates.extend(sorted(folder.glob(pattern)))
     seen, unique = set(), []
     for item in candidates:
         if item.resolve() not in seen:
             seen.add(item.resolve())
             unique.append(item)
     return unique
+
+
+# ---------------------------------------------------------------------------
+# 登记文件（vrf）与配置文件（venple.ini）：不依赖注册表的回退来源
+# ---------------------------------------------------------------------------
+
+VRF_PRODUCT_LABELS = {0x270F: "Academic Use Only", 0x63: "Limited Time Evaluation"}
+VRF_PLE_MAGIC = 0xBA4C14C5
+VRF_TEXT_OFFSET = 0x26
+
+
+def vrf_checksum(block: bytes) -> int:
+    """Vensim vrf 登记块的校验值（venPLE64.exe 0x5aa9f0 使用的 Fletcher 式哈希）。"""
+    value = 0
+    for byte in block:
+        value = ((value << 4) + byte) & 0xFFFFFFFF
+        top = value & 0xF0000000
+        if top:
+            sar = (top - 0x100000000) >> 24 if top & 0x80000000 else top >> 24
+            value ^= (sar & 0xFFFFFFFF) ^ top
+        value &= 0xFFFFFFFF
+    return value
+
+
+def _decode_vrf_text(raw: bytes) -> str:
+    decoded = bytes((byte - VRF_TEXT_OFFSET) & 0xFF for byte in raw).split(b"\x00")[0]
+    for encoding in ("utf-8", "gb18030", "latin-1"):
+        try:
+            return decoded.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return decoded.decode("latin-1", errors="replace")
+
+
+def _vrf_version_from_name(name: str) -> str | None:
+    match = re.fullmatch(r"[a-z]{2}(\d{2})(\d{2})(\d{2})(\d{2})\.vrf", name.lower())
+    if not match:
+        return None
+    major, minor, patch = int(match[1]), int(match[2]), int(match[3])
+    return f"{major}.{minor}.{patch}"
+
+
+def parse_vrf(path) -> dict:
+    """解析 Vensim 登记文件 vrf（只读）：产品代码/序列号、用户名、登记名、校验值与版本号。
+
+    登记块位于偏移 0x3C 起的 0x64 字节：0..4 产品代码 LE32（0x270f=9999 学术用途 PLE，
+    0x63=99 限时评估），4..0x32 与 0x32..0x60 为逐字节 -0x26 加密的用户名与登记名，
+    0x60..0x64 为前 0x60 字节的校验值。0xA0 起为产品 magic（PLE 为 0xba4c14c5）。
+    """
+    path = Path(path)
+    data = path.read_bytes()
+    result = {
+        "path": str(path),
+        "file_size": len(data),
+        "version_from_name": _vrf_version_from_name(path.name),
+    }
+    if len(data) < 0x3C + 0x64:
+        result.update({"valid": False, "reason": "文件太短，不是 Vensim 登记文件"})
+        return result
+    block = data[0x3C : 0x3C + 0x64]
+    product = int.from_bytes(block[0:4], "little")
+    stored = int.from_bytes(block[0x60:0x64], "little")
+    calculated = vrf_checksum(block[:0x60])
+    hash_valid = calculated == stored
+    result.update(
+        {
+            "product_code": product,
+            "product_hex": hex(product),
+            "serial": str(product),
+            "product_label": VRF_PRODUCT_LABELS.get(product),
+            "checksum_stored": hex(stored),
+            "checksum_calculated": hex(calculated),
+            "hash_valid": hash_valid,
+            "user_name": _decode_vrf_text(block[4:0x32]) if hash_valid else None,
+            "registered_to": _decode_vrf_text(block[0x32:0x60]) if hash_valid else None,
+            "known_product": product in VRF_PRODUCT_LABELS,
+        }
+    )
+    if len(data) >= 0xAC:
+        magic = int.from_bytes(data[0xA0:0xA4], "little")
+        result["magic"] = hex(magic)
+        result["ple_magic_match"] = magic == VRF_PLE_MAGIC
+    if len(data) >= 0xAC + 0x32:
+        result["unlock_code_present"] = any(
+            byte not in (0, 0xFF) for byte in data[0xAC : 0xAC + 0x32]
+        )
+    result["valid"] = bool(hash_valid and result["known_product"])
+    return result
+
+
+def _vrf_dirs() -> list[Path]:
+    dirs = []
+    for env_name in ("PUBLIC", "PUBLIC_DIR"):
+        value = os.environ.get(env_name)
+        if value:
+            dirs.append(Path(value) / "Vensim" / "PLE")
+    dirs.append(Path("C:/Users/Public/Vensim/PLE"))
+    return dirs
+
+
+def find_vrfs(directory=None) -> list[Path]:
+    r"""列出 Vensim 登记文件（默认 %PUBLIC%\Vensim\PLE\*.vrf）。"""
+    directories = [Path(directory)] if directory else _vrf_dirs()
+    found = []
+    for folder in directories:
+        try:
+            if folder.is_dir():
+                found.extend(sorted(folder.glob("*.vrf")))
+        except OSError:
+            continue
+    seen, unique = set(), []
+    for item in found:
+        key = str(item).lower()
+        if key not in seen:
+            seen.add(key)
+            unique.append(item)
+    return unique
+
+
+def _venple_ini_path() -> Path:
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        return Path(appdata) / "Vensim" / "venple.ini"
+    return Path.home() / "AppData" / "Roaming" / "Vensim" / "venple.ini"
+
+
+def read_venple_ini(path=None) -> dict:
+    r"""读取 %APPDATA%\Vensim\venple.ini（只读，不改动）。实测该文件只有 [vensim] 段。"""
+    path = Path(path) if path else _venple_ini_path()
+    result = {"path": str(path), "exists": path.is_file(), "sections": {}}
+    if not result["exists"]:
+        return result
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        result["error"] = str(exc)
+        return result
+    section = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith((";", "#")):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip()
+            result["sections"].setdefault(section, {})
+            continue
+        if "=" in line:
+            key, _, value = line.partition("=")
+            result["sections"].setdefault(section or "", {})[key.strip()] = value.strip()
+    return result
+
+
+def build_windows_report(exes: list[dict], vrfs: list[dict], ini: dict | None) -> dict:
+    """组合 Windows 检测结果（可执行文件候选 + vrf 登记 + venple.ini），不依赖系统调用，便于离线测试。"""
+    primary_vrf = next((item for item in vrfs if item.get("valid")), vrfs[0] if vrfs else None)
+    candidates = []
+    for item in exes:
+        resource = item.get("resource") or {}
+        exe_path = Path(item["exe"])
+        folder_name = exe_path.parent.name + " " + exe_path.name
+        registry = item.get("registry") or {}
+        display = " ".join(
+            str(registry.get(key, ""))
+            for key in ("DisplayName", "DisplayVersion", "InstallLocation")
+        )
+        edition = edition_from_text(
+            " ".join([resource.get("product_name", ""), display, folder_name])
+        )
+        edition_source = "version_resource" if resource.get("product_name") else "name"
+        if edition == "unknown" and primary_vrf and primary_vrf.get("valid"):
+            # 学术用途（0x270f）与限时评估（0x63）都是 PLE 的产品代码
+            edition = "ple"
+            edition_source = "vrf_product_code"
+        version = (
+            resource.get("version")
+            or registry.get("DisplayVersion")
+            or resource.get("file_version")
+            or (primary_vrf or {}).get("version_from_name")
+        )
+        record = {
+            **{key: value for key, value in item.items() if key != "resource"},
+            "version": version,
+            "file_version": resource.get("file_version"),
+            "product_name": resource.get("product_name"),
+            "edition": edition,
+            "edition_source": edition_source,
+        }
+        if primary_vrf:
+            record["registration"] = {
+                "registered_to": primary_vrf.get("registered_to"),
+                "user_name": primary_vrf.get("user_name"),
+                "serial": primary_vrf.get("serial"),
+                "product_label": primary_vrf.get("product_label"),
+                "vrf": primary_vrf.get("path"),
+                "hash_valid": primary_vrf.get("hash_valid"),
+            }
+        candidates.append(record)
+    report = {
+        "platform": sys.platform,
+        "supported": os.name == "nt" or sys.platform == "darwin",
+        "candidates": candidates,
+        "vrfs": vrfs,
+        "venple_ini": ini or {},
+        "sources": SOURCES,
+        "checked": CHECKED,
+        "observed_on_real_vensim": WINE_OBSERVED,
+    }
+    if not candidates:
+        hints = []
+        if vrfs:
+            hints.append(f"发现登记文件 {len(vrfs)} 个（vrf），但没有找到可执行文件")
+        if ini and ini.get("exists"):
+            hints.append(f"发现配置文件 {ini.get('path')}")
+        report["note"] = (
+            "未在本机找到 Vensim 可执行文件。Windows 上依次检查：卸载注册表键（DisplayName 含 Vensim，"
+            "缺失不报错）、Program Files / Program Files (x86) / %LOCALAPPDATA%\\Programs 下的 "
+            "Vensim* 目录（含 venPLE64.exe 等）、%PUBLIC%\\Vensim\\PLE\\*.vrf 登记文件与 "
+            "%APPDATA%\\Vensim\\venple.ini（安装包有时不写注册表键，只靠这些文件）。"
+            + ("；".join(hints) + "。" if hints else "")
+            + "可以用 --edition 或 --vensim-exe 显式指定。"
+        )
+    return report
 
 
 def _windows_candidates() -> list[dict]:
@@ -348,10 +623,26 @@ def _windows_candidates() -> list[dict]:
                     "source": "registry",
                 }
             )
-    for root in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
-        if not root:
+    roots = []
+    for value in (
+        os.environ.get("ProgramFiles"),
+        os.environ.get("ProgramFiles(x86)"),
+        os.environ.get("LOCALAPPDATA"),
+        "C:/Program Files",
+        "C:/Program Files (x86)",
+        "C:/Program Files (x86)/Vensim",
+    ):
+        if value:
+            candidate = Path(value)
+            if os.environ.get("LOCALAPPDATA") and value == os.environ.get("LOCALAPPDATA"):
+                candidate = candidate / "Programs"
+            roots.append(candidate)
+    for root in dict.fromkeys(roots):
+        try:
+            folders = sorted(root.glob("Vensim*"))
+        except OSError:
             continue
-        for folder in sorted(Path(root).glob("Vensim*")):
+        for folder in folders:
             for exe in _find_exe_in_dir(folder):
                 if exe.resolve() in seen_exe:
                     continue
@@ -394,40 +685,22 @@ def _macos_candidates() -> list[dict]:
 
 
 def detect_installed() -> dict:
-    """列出本机检测到的 Vensim 安装（不改动系统，只读）。"""
+    """列出本机检测到的 Vensim 安装（只读）。"""
     platform_name = sys.platform
-    candidates = []
     if os.name == "nt":
         raw = _windows_candidates()
         for item in raw:
-            resource = _version_from_filename(Path(item["exe"]))
-            display = ""
-            if item.get("registry"):
-                display = " ".join(
-                    str(item["registry"].get(key, ""))
-                    for key in ("DisplayName", "DisplayVersion", "InstallLocation")
-                )
-            folder_name = Path(item["exe"]).parent.name + " " + Path(item["exe"]).name
-            edition = edition_from_text(
-                " ".join([resource.get("product_name", ""), display, folder_name])
-            )
-            source = "version_resource" if resource.get("product_name") else "name"
-            version = (
-                resource.get("version")
-                or (item.get("registry") or {}).get("DisplayVersion")
-                or resource.get("file_version")
-            )
-            candidates.append(
-                {
-                    **item,
-                    "version": version,
-                    "file_version": resource.get("file_version"),
-                    "product_name": resource.get("product_name"),
-                    "edition": edition,
-                    "edition_source": source,
-                }
-            )
-    elif platform_name == "darwin":
+            item["resource"] = _version_from_filename(Path(item["exe"]))
+        vrfs = []
+        for path in find_vrfs():
+            try:
+                vrfs.append(parse_vrf(path))
+            except OSError:
+                continue
+        ini = read_venple_ini()
+        return build_windows_report(raw, vrfs, ini)
+    candidates = []
+    if platform_name == "darwin":
         for item in _macos_candidates():
             edition = edition_from_text(Path(item["exe"]).name)
             candidates.append({**item, "edition": edition, "edition_source": "app_name"})
@@ -435,8 +708,17 @@ def detect_installed() -> dict:
         "platform": platform_name,
         "supported": os.name == "nt" or platform_name == "darwin",
         "candidates": candidates,
+        "vrfs": [],
+        "venple_ini": {},
         "sources": SOURCES,
         "checked": CHECKED,
+        "observed_on_real_vensim": WINE_OBSERVED,
+        "note": (
+            "未在本机找到 Vensim 安装。Windows 上检查卸载注册表键、Program Files 下的 Vensim* 目录"
+            "（venPLE64.exe 等）、C:\\Users\\Public\\Vensim\\PLE\\*.vrf 登记文件与 "
+            "%APPDATA%\\Vensim\\venple.ini；macOS 上查找 /Applications/*Vensim*.app。"
+            "可以用 --edition 或 --vensim-exe 显式指定。"
+        ),
     }
 
 
@@ -478,11 +760,10 @@ def format_info(info: dict, edition: str | None = None, candidate: dict | None =
     report["missing_features"] = [
         key for key in FEATURES if edition != "unknown" and key not in capabilities(edition)
     ]
-    if not info.get("candidates"):
+    if not info.get("candidates") and "note" not in report:
         report["note"] = (
-            "未在本机找到 Vensim 安装：Windows 上查找卸载注册表键的 DisplayName 含 Vensim 的项"
-            "（HKLM/HKCU 的 Microsoft\\Windows\\CurrentVersion\\Uninstall 及 WOW6432Node）"
-            "和 Program Files 下的 Vensim* 目录；macOS 上查找 /Applications/*Vensim*.app。"
-            "可以用 --edition 或 --vensim-exe 显式指定。"
+            "未在本机找到 Vensim 安装：Windows 上检查卸载注册表键、Program Files 下的 Vensim* 目录"
+            "（含 venPLE64.exe）、%PUBLIC%\\Vensim\\PLE\\*.vrf 登记文件与 venple.ini；"
+            "macOS 上查找 /Applications/*Vensim*.app。可以用 --edition 或 --vensim-exe 显式指定。"
         )
     return report

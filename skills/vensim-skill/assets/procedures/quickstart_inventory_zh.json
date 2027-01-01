@@ -1,61 +1,97 @@
 {
   "schema": 1,
-  "title": "库存补货模型快速上手（Vensim PLE 及以上）",
-  "subtitle": "打开模型、检查方程与单位、进入仿真设置并运行",
-  "description": "用仓库自带的库存补货示例演示 Vensim 的基本操作：打开模型、Check Model、Units Check、Simulation Setup、运行仿真并查看结果。整个过程只需要 Vensim PLE 已有的功能；在 Windows 真机上用 manual 命令逐步截图后可直接作为操作手册。",
+  "title": "Vensim PLE 快速上手（库存模型）",
+  "subtitle": "启动并打开示例 → 关闭启动对话框 → Check Model → Units Check → 运行 → Causes Strip 结果图 → 退出",
+  "description": "在 Vensim PLE 上实测可用的键盘与工具操作序列（2027-01-01 在 Wine 下的真实 Vensim PLE 11.1.0 上验证）。PLE 不支持命令脚本（.cmd）、变更文件（.cin）与独立 .vgd 图集，所以本过程只使用键盘快捷键与工具栏按钮；这些脚本功能仅在 Vensim DSS 中可用。每次启动约 4–8 秒后会出现更新检查提示（点 No）与 About 窗口（点 Close），过程开头先处理它们。",
   "author": "vensim-skill",
   "model": "assets/examples/inventory_zh.mdl",
-  "edition_required": "ple",
+  "notes": "Causes Strip 按钮的屏幕坐标随字体、DPI 与窗口大小变化：本过程按 1920×1080、Vensim PLE 11.1.0 默认窗口写 (16, 395)，实际环境不同时请参照截图 05/07 调整 click_at 的 x/y，或手动点选。",
   "steps": [
     {
       "id": "launch",
-      "title": "启动 Vensim",
-      "action": {"type": "launch"},
-      "instruction": "在 Windows 开始菜单或桌面快捷方式打开 Vensim；manual 命令会自动启动检测到的 Vensim 可执行文件。",
-      "expect": "出现 Vensim 主窗口和菜单栏。"
+      "title": "启动 Vensim 并打开模型",
+      "action": {"type": "launch", "args": ["{model}"]},
+      "instruction": "运行 Vensim，并把模型文件路径作为命令行参数直接打开（实测 venPLE64.exe <model.mdl> 可直接打开模型）。",
+      "expect": "出现 Vensim 主窗口，约 4–8 秒后弹出更新检查提示与 About 窗口。"
     },
     {
-      "id": "open_model",
-      "title": "打开示例模型",
-      "action": {"type": "open_model", "path": "assets/examples/inventory_zh.mdl"},
-      "instruction": "按 Ctrl+O（File > Open Model），选择 inventory_zh.mdl 并回车。",
-      "expect": "标题栏显示模型名，画布显示“库存”存量、补货与销售两个流量、调整时间、目标库存、需求、发货时间、初始库存及 B1/B2 回路标记。"
+      "id": "dismiss_updates",
+      "title": "关闭更新检查提示",
+      "action": {"type": "dismiss", "button": "No", "window": ".*", "timeout": 15, "optional": true},
+      "instruction": "「Would you like to check for updates every time Vensim starts?」点 No（不修改配置文件，下次仍会询问）。",
+      "expect": "更新检查提示消失。"
     },
     {
-      "id": "check_model",
-      "title": "检查模型",
+      "id": "dismiss_about",
+      "title": "关闭 About 窗口",
+      "action": {"type": "dismiss", "button": "Close", "window": ".*", "timeout": 15, "optional": true},
+      "instruction": "About 窗口可以核对版本（Vensim PLE Version 11.1.0）与登记（Academic Use Only），然后点 Close。",
+      "expect": "About 关闭。"
+    },
+    {
+      "id": "dismiss_autosave",
+      "title": "处理自动备份提示（如有）",
+      "action": {"type": "dismiss", "button": "No", "window": ".*", "timeout": 3, "optional": true},
+      "instruction": "模型目录存在 *.3vmfx 自动备份时 Vensim 会问是否打开备份，选 No；没有该提示时跳过。",
+      "expect": "无自动备份提示，或已选 No。"
+    },
+    {
+      "id": "main",
+      "title": "主窗口就绪",
+      "action": {"type": "wait_window", "window": "Vensim.*:.*:", "timeout": 30},
+      "instruction": "等待主窗口标题变成「Vensim … : inventory_zh.mdl : Workbench Variable : 库存」。",
+      "expect": "草图显示存量流量图（库存、补货、销售、参数与 B1/B2 回路），中文变量名用 Vensim Sans SC 正常显示。",
+      "screenshot": true
+    },
+    {
+      "id": "check",
+      "title": "Check Model",
       "action": {"type": "check_model"},
       "instruction": "按 Ctrl+T（Model > Check Model）。",
-      "expect": "检查窗口列出模型方程没有错误；如有未使用变量的提示，按报告里的对象 ID 处理。"
+      "expect": "弹出「Model is OK.」对话框。"
     },
     {
-      "id": "units_check",
-      "title": "检查单位",
+      "id": "dismiss_check",
+      "title": "关闭 Check Model 结果框",
+      "action": {"type": "dismiss", "button": "OK", "window": ".*", "timeout": 8, "optional": true},
+      "instruction": "Check Model 结果对话框点 OK。",
+      "expect": "结果框关闭。"
+    },
+    {
+      "id": "units",
+      "title": "Units Check",
       "action": {"type": "units_check"},
       "instruction": "按 Ctrl+U（Model > Units Check）。",
-      "expect": "单位检查窗口没有量纲错误。"
+      "expect": "弹出「Units are OK」。"
     },
     {
-      "id": "simulation_setup",
-      "title": "进入仿真设置",
-      "action": {"type": "simulation_setup"},
-      "instruction": "按 Ctrl+E（Simulate > Simulation Setup；PLE 中同时可用工具栏 Set 按钮）。",
-      "expect": "模型里的常量可以修改；可在 Changes 页载入 .cin 变更文件（该页在 PLE 中不可用）。"
+      "id": "dismiss_units",
+      "title": "关闭 Units Check 结果框",
+      "action": {"type": "dismiss", "button": "OK", "window": ".*", "timeout": 8, "optional": true},
+      "instruction": "Units Check 结果对话框点 OK。",
+      "expect": "结果框关闭。"
     },
     {
       "id": "run",
       "title": "运行仿真",
       "action": {"type": "run_simulation"},
-      "instruction": "按 Ctrl+R（工具栏 Run）。",
-      "expect": "生成名为 Current 的运行结果。"
+      "instruction": "按 Ctrl+R（工具栏 Run；Run Name 默认 current）。",
+      "expect": "模型目录生成 current.vdfx，画面回到草图。"
     },
     {
-      "id": "close",
+      "id": "strip_graph",
+      "title": "Causes Strip 结果图",
+      "action": {"type": "click_at", "x": 16, "y": 395},
+      "instruction": "确认 Workbench Variable 为「库存」（可在草图点选变量），点左侧分析工具栏的 Causes Strip 按钮（屏幕坐标约 (16, 395)，随字体/DPI 变化时请调整）。",
+      "expect": "弹出 Strip / Causes for 库存 窗口，显示库存、补货、需求等堆叠结果图（屏幕上的小图标题可能显示为方块，是 Vensim 在 Wine 下不回退中文字体；在图窗口 Ctrl+S 保存出的 PNG 中文标题正常）。"
+    },
+    {
+      "id": "quit",
       "title": "退出 Vensim",
       "action": {"type": "quit"},
-      "screenshot": false,
-      "instruction": "按 Alt+F4 关闭 Vensim；如有保存提示按提示处理。",
-      "expect": "Vensim 窗口关闭。"
+      "instruction": "按 Alt+F4 关闭 Vensim（若弹出保存询问选择不保存）。",
+      "expect": "Vensim 退出。",
+      "screenshot": false
     }
   ]
 }

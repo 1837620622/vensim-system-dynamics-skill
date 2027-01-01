@@ -78,10 +78,12 @@ def tiny_png(path, width=80, height=60):
 
 
 class FakeDriver(vensim_driver.BaseDriver):
-    def __init__(self, fail_on=None):
+    def __init__(self, fail_on=None, dismiss_missing=()):
         self.calls = []
         self.fail_on = fail_on
         self.window = 4242
+        self.dialog_hwnd = 4243
+        self.dismiss_missing = set(dismiss_missing)
 
     def _log(self, name, **payload):
         self.calls.append({"call": name, **payload})
@@ -107,10 +109,25 @@ class FakeDriver(vensim_driver.BaseDriver):
     def click_button(self, window_pattern, label):
         self._log("click_button", window=window_pattern, label=label)
 
+    def dismiss_dialog(self, button_label, window_pattern=None, timeout=10.0):
+        self._log("dismiss_dialog", button=button_label, window=window_pattern, timeout=timeout)
+        if button_label in self.dismiss_missing:
+            return None
+        return {"hwnd": self.dialog_hwnd, "title": "模拟对话框", "button": button_label}
+
+    def click_at(self, x, y):
+        self._log("click_at", x=x, y=y)
+
     def screenshot(self, path, window=None):
         self._log("screenshot", path=str(path), window=window)
         tiny_png(path)
-        return {"path": str(path), "width": 80, "height": 60}
+        return {
+            "path": str(path),
+            "width": 80,
+            "height": 60,
+            "backend": "fake",
+            "attempts": [{"backend": "fake", "ok": True, "reason": "模拟图像"}],
+        }
 
     def wait(self, seconds):
         self._log("wait", seconds=seconds)
@@ -432,7 +449,17 @@ def test_bundled_procedures_are_valid_and_ple_compatible(tmp_path, capsys):
         assert problems == [], (path, problems)
     assert skill_cli.main(["manual", str(QUICKSTART), "--check", "--edition", "ple"]) == 0
     report = json.loads(capsys.readouterr().out)
-    assert report["compatible"] is True and report["steps"] == 7
+    assert report["compatible"] is True
+    quickstart = vensim_manual.load_procedure(QUICKSTART)
+    selftest = vensim_manual.load_procedure(SKILL / "assets/procedures/selftest.json")
+    assert report["steps"] == len(quickstart["steps"]) == 12
+    assert len(selftest["steps"]) == 11
+    for procedure in (quickstart, selftest):
+        kinds = [step["action"]["type"] for step in procedure["steps"]]
+        assert "command_script" not in kinds  # PLE 不支持命令脚本
+        assert kinds.count("dismiss") >= 4  # 启动对话框：更新检查、About、自动备份、结果框
+    assert quickstart["steps"][0]["action"]["args"] == ["{model}"]
+    assert any(step["action"]["type"] == "click_at" for step in quickstart["steps"])
 
 
 def test_manual_check_gates_dss_only_steps(tmp_path, capsys):
@@ -544,7 +571,16 @@ def test_capture_and_selftest_with_fake_driver(tmp_path, monkeypatch, capsys):
     )
     report = json.loads((out / "selftest_report.json").read_text(encoding="utf-8"))
     assert report["pass"] is True and report["edition"] == "ple"
-    assert (out / "manual.md").is_file() and len(report["checks"]) == 5
+    assert (out / "manual.md").is_file()
+    # 11 步里除 quit 外每步一张截图（含各对话框的解雇步骤）
+    assert len(report["checks"]) == 10
+    manual = json.loads((out / "manual.json").read_text(encoding="utf-8"))
+    assert all(
+        step["screenshot"]["backend"] == "fake" for step in manual["steps"] if step["screenshot"]
+    )
+    assert [step["screenshot"]["usable"] for step in manual["steps"] if step["screenshot"]] == [
+        True
+    ] * 10
     capsys.readouterr()
 
 

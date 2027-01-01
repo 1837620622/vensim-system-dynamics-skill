@@ -242,7 +242,7 @@ Vensim 真机与手册（Windows）
   vensim-selftest --output-dir out     真机自检：打开示例→Check→Units→仿真→截图→小手册
 
 目标驱动流程
-  goal run goal.json --output-dir results/goal [--resume] [--check]
+  goal run goal.json --output-dir results/goal [--resume] [--check]   （别名 vensim-goal）
                                       按目标规格跑完整条链：建模型→诊断/检验→校准→情景/图表→导出→报告（可选真机手册）
 
 各命令加 --help 查看完整参数；--version 显示版本。排版只改草图坐标与连线形状，不改方程。

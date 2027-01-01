@@ -235,8 +235,20 @@ def test_preview_png_renderer_1080p_and_4k(tmp_path):
     assert report["width_px"] == 3840 and report["height_px"] == 2160
     with Image.open(out) as image:
         assert image.size == (3840, 2160)
-        low, high = image.convert("L").getextrema()
+        gray = image.convert("L")
+        low, high = gray.getextrema()
         assert low < 100 < high  # 有文字和线条，不是空白
+        # 复杂示例（20 多个变量、4 个回路）的墨迹占比与边界留白：有内容且没有被裁切
+        width, height = gray.size
+        pixels = gray.load()
+        sampled = [pixels[x, y] for y in range(0, height, 2) for x in range(0, width, 2)]
+        dark = sum(1 for value in sampled if value < 200) / len(sampled)
+        assert 0.005 < dark < 0.2
+        assert min(pixels[x, 0] for x in range(width)) == 255
+        assert min(pixels[x, height - 1] for x in range(width)) == 255
+        assert min(pixels[0, y] for y in range(height)) == 255
+        assert min(pixels[width - 1, y] for y in range(height)) == 255
+    assert skill_cli.main(["visual", str(EV_MODEL), "--strict"]) == 0
     out2 = tmp_path / "inv_1080.png"
     render_preview(MODEL, out2, size="1080p")
     with Image.open(out2) as image:
@@ -569,6 +581,22 @@ def test_diagnose_finds_static_unit_and_runtime_problems(tmp_path):
     assert "undefined_variable" in codes
     assert "unit_integ_mismatch" in codes or "unit_add_mismatch" in codes
     assert all(issue.get("suggestion") for issue in report["issues"])
+    # 位置精确到 MDL 行号：未知量“未知量”在流入方程所在行，单位矛盾同样指向该变量行
+    undefined = [
+        issue
+        for issue in report["issues"]
+        if issue["code"] == "undefined_variable" and issue.get("variable") == "流入"
+    ]
+    assert undefined and undefined[0]["line"] == 6
+    inflow_unit = [
+        issue
+        for issue in report["issues"]
+        if issue.get("variable") == "流入" and issue["code"].startswith("unit_")
+    ]
+    assert inflow_unit and inflow_unit[0]["line"] == 6
+    # 库存方程里“流入 - 流出”两端单位不同（流出误写为 件），定位到第 2 行
+    add_issue = [issue for issue in report["issues"] if issue["code"] == "unit_add_mismatch"]
+    assert add_issue and add_issue[0]["line"] == 2
 
 
 def test_diagnose_cli_writes_report(tmp_path, capsys):

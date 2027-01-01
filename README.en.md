@@ -186,6 +186,8 @@ Write the goal as one JSON file (template [goal_template.json](skills/vensim-ski
 ./skill.sh goal run goal.json --output-dir results/goal [--resume]
 ```
 
+`vensim-goal` is an alias of `goal`.
+
 - The model can come from an existing MDL, a model JSON, or one of the standard structures in `assets/molecules/` (first-order decay, S-shaped diffusion, inventory control, third-order delay; sources and parameter tables in [molecules/README.md](skills/vensim-skill/assets/molecules/README.md)).
 - Every stage has deterministic artifacts and pass criteria (`stages.*.checks` in `goal_summary.json`); it stops at the first failure and keeps finished artifacts, and `--resume` reuses passed stages while inputs are unchanged.
 - Output directory: `stages/model/model.mdl`, evidence such as `stages/validate/diagnose.json`, `stages/study/` experiments and figures, `stages/export/parameters.json`, `base.csv` and run manifest, `report.md`, `report.html`.

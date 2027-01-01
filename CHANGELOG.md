@@ -4,10 +4,12 @@
 
 目标驱动流程
 - 新命令 `goal run goal.json --output-dir DIR [--resume] [--check]`（别名 `vensim-goal`）：按目标规格顺序执行确定性阶段 plan → model → validate → calibrate（可选）→ study → export → manual（可选）→ report，每阶段有产物与通过判据（`goal_summary.json` 的 `stages.*.checks`），失败即停并保留已完成产物，`--resume` 在目标规格与输入未变时复用已通过阶段。
+- `diagnose` 的每个问题新增 `line` 字段（MDL 文件行号）：未定义变量、语法/编译错误、缺失单位、量纲矛盾、USE FLAG、草图中的断裂箭头/未标极性箭头/非原生云、数值异常与步长收敛都精确指向所在方程或草图记录行。
 - 目标规格支持三种模型来源：已有 MDL、建模 JSON、`assets/molecules/` 标准结构模板（带参数覆盖与时间覆盖）；新增 4 个标准结构模板与参数表：`first_order_decay`（一阶衰减）、`s_shaped_diffusion`（S 形扩散）、`inventory_control`（库存调节）、`third_order_delay`（三阶延迟），每个模板注明文献/官方出处。
 - validate 阶段按 acceptance 验收：diagnose 错误/警告限值、`check --strict`、`visual --strict`、可选 dt 收敛与 PySD crosscheck；calibrate 阶段调用 calibrate 并记录最佳参数；study 阶段按 outputs 的图型/尺寸/风格/格式出图并读回像素尺寸；export 阶段写出参数表（时间设置/存量初值/数值常量）、基准数据与运行清单；report 阶段生成 `report.md` 与 `report.html`；manual 阶段在非 Windows/无 Vensim 时如实记为 blocked（`required: true` 时失败）。
 - 新增 `assets/templates/goal_template.json`、`references/GOAL.md`（字段、阶段产物与通过判据、AI 代理协议），SKILL.md 增加“目标驱动：只给目标跑完整条链”一节；README 中英同步。
 - 新增 `tests/test_goal_290.py`：两个模型（一阶衰减、S 形扩散）端到端跑通目标流程（含用合成观测数据标注为测试数据的校准、情景对比、1080p/4K 出图、参数与数据导出），并覆盖目标规格校验、模板实例化、失败即停、`--resume`、manual 阶段 blocked。
+- 帮助文本与 SKILL.md 命令示例补齐 `compare`、`diagnose` 的别名 `debug` 与 `goal` 的别名 `vensim-goal`。
 - 版本号升到 2.9.0。
 
 ## 2.8.0

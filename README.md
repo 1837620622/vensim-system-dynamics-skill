@@ -186,6 +186,8 @@ cd vensim-system-dynamics-skill/skills/vensim-skill
 ./skill.sh goal run goal.json --output-dir results/goal [--resume]
 ```
 
+`goal` 的别名是 `vensim-goal`。
+
 - 模型可以来自已有 MDL、建模 JSON，或 `assets/molecules/` 的标准结构模板（一阶衰减、S 形扩散、库存调节、三阶延迟，出处与参数表见 [molecules/README.md](skills/vensim-skill/assets/molecules/README.md)）。
 - 每个阶段有确定性的产物和通过判据（`goal_summary.json` 的 `stages.*.checks`）：失败即停、保留已完成产物；输入未变时 `--resume` 复用已通过阶段。
 - 输出目录包含：`stages/model/model.mdl`、`stages/validate/diagnose.json` 等检验证据、`stages/study/` 实验与图件、`stages/export/parameters.json`、`base.csv` 与运行清单、`report.md`、`report.html`。

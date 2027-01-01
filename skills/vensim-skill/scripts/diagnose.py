@@ -335,6 +335,7 @@ def diagnose_model(path: Path, params=None, dt_check=False, tolerance=0.005) -> 
             "sections": sections,
             "native_vensim": _native_hint(),
         }
+    line_of = {name: eq.line_index + 1 for name, eq in equations.items()}
     sections["parse"] = {"variables": len(equations)}
 
     # ---- 引用与编译（语法、未知函数、未知名字） ----
@@ -358,6 +359,7 @@ def diagnose_model(path: Path, params=None, dt_check=False, tolerance=0.005) -> 
                         "error",
                         f"{name}: 表达式无法解析或含未知函数: {exc}",
                         variable=name,
+                        line=line_of.get(name),
                         suggestion="对照 SIMULATION.md 支持函数表；不支持的函数改用 PySD/Vensim 后端",
                     )
                 )
@@ -379,6 +381,7 @@ def diagnose_model(path: Path, params=None, dt_check=False, tolerance=0.005) -> 
                         "error",
                         f"{name}: 引用未定义变量 '{bad}'",
                         variable=name,
+                        line=line_of.get(name),
                         suggestion="补写该变量的方程，或改正拼写（变量名不区分大小写，空格与下划线等价）",
                     )
                 )
@@ -392,6 +395,7 @@ def diagnose_model(path: Path, params=None, dt_check=False, tolerance=0.005) -> 
                     "error",
                     f"{name}: 表达式编译失败: {exc}",
                     variable=name,
+                    line=line_of.get(name),
                     suggestion="检查括号、函数参数个数和运算符",
                 )
             )
@@ -449,6 +453,7 @@ def diagnose_model(path: Path, params=None, dt_check=False, tolerance=0.005) -> 
                 "warning",
                 f"{name}: 缺失单位",
                 variable=name,
+                line=line_of.get(name),
                 suggestion="用 fix --units-map units.json 补写单位，或在 Vensim 的 Units Check 中核对",
             )
         )
@@ -458,6 +463,8 @@ def diagnose_model(path: Path, params=None, dt_check=False, tolerance=0.005) -> 
         expanded = equations
     time_unit_name = equations["INITIAL TIME"].unit if "INITIAL TIME" in equations else ""
     dim_issues = dimensional_issues(expanded, time_unit_name)
+    for row in dim_issues:
+        row["line"] = line_of.get(row.get("variable"))
     issues.extend(dim_issues)
     sections["units"] = {"missing": missing_units, "dimensional_issues": len(dim_issues)}
 
@@ -473,6 +480,7 @@ def diagnose_model(path: Path, params=None, dt_check=False, tolerance=0.005) -> 
                 "warning",
                 f"{name}: 没有被任何方程使用（Vensim 报 USE FLAG）",
                 variable=name,
+                line=line_of.get(name),
                 suggestion="是输出指标就用 fix --mark-supplementary 标记，否则删掉",
             )
         )
@@ -483,6 +491,7 @@ def diagnose_model(path: Path, params=None, dt_check=False, tolerance=0.005) -> 
                 "warning",
                 f"{name}: 标了 Supplementary 却被其他方程使用",
                 variable=name,
+                line=line_of.get(name),
                 suggestion="去掉该变量的 Supplementary 标记",
             )
         )
@@ -505,12 +514,15 @@ def diagnose_model(path: Path, params=None, dt_check=False, tolerance=0.005) -> 
             }
             for arrow in view.arrows:
                 if arrow.from_id not in ids or arrow.to_id not in ids:
-                    sketch["broken_arrows"].append({"view": view.name, "arrow": arrow.obj_id})
+                    sketch["broken_arrows"].append(
+                        {"view": view.name, "arrow": arrow.obj_id, "line": arrow.line_index + 1}
+                    )
                     issues.append(
                         _issue(
                             "broken_arrow",
                             "error",
                             f"草图 {view.name}: 箭头 {arrow.obj_id} 断裂引用",
+                            line=arrow.line_index + 1,
                             suggestion="用 fix --drop-broken-arrows 删除断裂箭头",
                         )
                     )
@@ -528,6 +540,7 @@ def diagnose_model(path: Path, params=None, dt_check=False, tolerance=0.005) -> 
                             "arrow": arrow.obj_id,
                             "source": ends[0].name,
                             "target": ends[1].name,
+                            "line": arrow.line_index + 1,
                         }
                     )
                     issues.append(
@@ -535,16 +548,25 @@ def diagnose_model(path: Path, params=None, dt_check=False, tolerance=0.005) -> 
                             "unsigned_arrow",
                             "warning",
                             f"草图 {view.name}: 箭头 {arrow.obj_id} {ends[0].name} → {ends[1].name} 没有标极性",
+                            line=arrow.line_index + 1,
                             suggestion="已有 MDL 用 fix --apply-polarity 补写推得出的符号",
                         )
                     )
             for obj_id in invisible_clouds(view):
-                sketch["invisible_clouds"].append({"view": view.name, "object": obj_id})
+                cloud = view.objects.get(obj_id)
+                sketch["invisible_clouds"].append(
+                    {
+                        "view": view.name,
+                        "object": obj_id,
+                        "line": (cloud.line_index + 1) if cloud else None,
+                    }
+                )
                 issues.append(
                     _issue(
                         "non_native_cloud",
                         "warning",
                         f"草图 {view.name}: 源汇对象 {obj_id} 不是原生云代码 48，Vensim 不显示云图标",
+                        line=(cloud.line_index + 1) if cloud else None,
                         suggestion="在 Vensim 中重画该云，或把对象名改为 48",
                     )
                 )
@@ -580,6 +602,7 @@ def diagnose_model(path: Path, params=None, dt_check=False, tolerance=0.005) -> 
                     "warning",
                     f"{name}: {message}",
                     variable=name,
+                    line=line_of.get(name),
                     suggestion="检查是否有指数爆炸、除零或过大的系数；用 convergence 检查步长",
                 )
             )
@@ -592,6 +615,7 @@ def diagnose_model(path: Path, params=None, dt_check=False, tolerance=0.005) -> 
                     "warning",
                     f"{name}: 存量降到负值（最小 {min(result.series[name]):.4g}）",
                     variable=name,
+                    line=line_of.get(name),
                     suggestion="核对流出方程；如模型允许负值可忽略",
                 )
             )
@@ -635,6 +659,7 @@ def diagnose_model(path: Path, params=None, dt_check=False, tolerance=0.005) -> 
                             "warning",
                             f"{row['variable']}: 步长收敛误差 {row['normalized_error']:.4g} 超过 {tolerance}",
                             variable=row["variable"],
+                            line=line_of.get(row["variable"]),
                             suggestion="减小 TIME STEP 或增大 SAVEPER；Euler 方法一阶精度",
                         )
                     )

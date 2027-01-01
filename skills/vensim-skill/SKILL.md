@@ -54,7 +54,8 @@ metadata:
 ./skill.sh layout work/model.mdl --output work/redrawn.mdl --mode natural
 ./skill.sh visual work/model_layout.mdl --strict
 ./skill.sh simulate work/model_layout.mdl --output results/base.csv     # 不写 --var 导出全部变量；--format json / --long 可选
-./skill.sh diagnose work/model_layout.mdl --output results/diagnose.json --dt-check
+./skill.sh diagnose work/model_layout.mdl --output results/diagnose.json --dt-check   # 别名 debug
+./skill.sh compare work/model_layout.mdl --scenario work/policy.mdl --var 库存 --output figures/compare.png
 ./skill.sh graph work/model_layout.mdl --var 库存 --output figures/stock_4k.png --size 4k --style report
 ./skill.sh preview work/model_layout.mdl --output figures/model.png --size 4k   # 结构图 PNG（估算字宽）
 ./skill.sh crosscheck work/model_layout.mdl --var 库存 --output results/crosscheck.json
@@ -68,7 +69,7 @@ metadata:
 ./skill.sh vensim-selftest --output-dir results/selftest
 ./skill.sh capture --output figures/vensim_window.png
 ./skill.sh manual assets/procedures/quickstart_inventory_zh.json --output-dir results/manual
-./skill.sh goal run goal.json --output-dir results/goal   # 目标驱动：建模型→诊断→校准→情景/图件→导出→报告
+./skill.sh goal run goal.json --output-dir results/goal   # 目标驱动：建模型→诊断→校准→情景/图件→导出→报告（别名 vensim-goal）
 ```
 
 各命令加 `--help` 查看完整参数，`--version` 显示版本。输出文件已存在时命令会拒绝覆盖，重跑请换新文件名或新目录。

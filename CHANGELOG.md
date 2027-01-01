@@ -37,7 +37,7 @@
 
 ### 测试与验证
 - `pytest -q`：**443 passed, 2 skipped**（新增 `tests/test_fonts.py` 13 项）；`ruff check .`、`ruff format --check .`、`compileall`、`bandit`、`package_release.py --check` 均通过。
-- 真机（Wine 11.23 + 真实 Vensim PLE 11.1.0 x64，`Renderer=0` 默认草图渲染器）：`vensim-selftest` **11/11 PASS**（9 张截图可用，生成 `current.vdfx`）；三个示例打开与 Ctrl+S 另存重开线条正常，箭头字段（`shape` 0/3/4/100、`pol` 43/45/0、`thick` 0/22、`hasf`=1、`dtype`=64、`res`=0、`color`=0-0-0、`font`、点数 1 或 4–16）与 `Vensim.chm` Sketch Object Detail 对照合法、Vensim 另存保持（`font` 由 Vensim 规范为 `|||0-0-0`，管道控制点按缩放重算）；`health_model` 重排后三视图在默认渲染器下无飞线、无箭头穿字。
+- 真机（Wine 11.23 + 真实 Vensim PLE 11.1.0 x64，`Renderer=0` 默认草图渲染器）：`vensim-selftest` **11/11 PASS**（5 张步骤截图检查全部可用，生成 `current.vdfx`）；三个示例打开与 Ctrl+S 另存重开线条正常；箭头字段（`shape` 0/3/4/100、`pol` 43/45/0、`thick` 0/22、`hasf`=1、`dtype`=64、`res`=0、`color`=0-0-0、`font`、点数 1 或 4–16）与 `Vensim.chm` Sketch Object Detail 对照合法，Vensim 另存保持 `shape`/`pol`/`thick`/`hasf`/`dtype`/`color` 与点数不变（`font` 规范为 `|||0-0-0`、管道控制点按缩放重算；`inventory_zh` 一条直线的 `res` 被 Vensim 写成 1）；`health_model` 重排后三视图在默认渲染器下无飞线、无箭头穿字（其 Delivery 视图沿用上游 `zoom=100`，在 Vensim 11 打开为 6%，用 `zoom=5` 检查副本核对内容）。
 - 仍未验证的边界：Vensim 9/10 本环境无可执行文件未实跑；真实 Windows 桌面（Vensim 字体、界面字体、注册表）未验证；Vensim DSS 命令脚本未在 DSS 真机执行；草图 `preview` SVG/HTML 与 `manual.html` 依赖查看机器的中文字体。
 
 

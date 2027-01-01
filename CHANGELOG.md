@@ -1,5 +1,12 @@
 # 更新记录
 
+## 2.7.3
+
+联系邮箱与 SKILL 规范
+- 联系邮箱统一为 chuankangkk1@gmail.com，与 README 一致：`skills/vensim-skill/SKILL.md`、`pyproject.toml`、仓库根目录和 `skills/vensim-skill/` 两份 `LICENSE`、`skill_cli.py`、`docs/DEVELOPMENT.md`、`CHANGELOG.md`；许可条款不变。
+- `SKILL.md` frontmatter 补 `compatibility`（Python 3.10+，Windows/macOS/Linux；建模、排版、检查与内置仿真只用标准库；PySD、matplotlib、SciPy、networkx 为可选依赖；Vensim 核对与原生结果图需要 Vensim / Vensim DSS 或 Pro），`license` 精简为一行并指向 LICENSE。
+- 版本号升到 2.7.3：`pyproject.toml`、`SKILL.md`、`skill_cli.py`（`--version`）、README 徽章，版本一致性测试同步。
+
 ## 2.7.2
 
 预览导出

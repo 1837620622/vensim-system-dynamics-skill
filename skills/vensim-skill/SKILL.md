@@ -1,9 +1,10 @@
 ---
 name: vensim-skill
 description: "Build, lay out, check and simulate Vensim system dynamics models (.mdl). Use when the user wants a stock-and-flow or causal loop diagram in Vensim, needs an existing MDL tidied (overlapping labels, crossing arrows, messy views), wants polarity and R/B loop checks, or needs reproducible simulation, scenario, sensitivity, calibration or policy runs with publication-quality Python plots. Chinese variable names by default; Windows, macOS and Linux."
-license: "Source-available; free for personal learning and non-commercial research; commercial use requires a paid license (chuankangkk1@gmail.com); see LICENSE"
+license: "Source-available; non-commercial free, commercial licence required; see LICENSE"
+compatibility: "Python 3.10+ on Windows, macOS and Linux (CI: Ubuntu, macOS, Windows; Python 3.10-3.12). Build, layout, check and the built-in simulation use the standard library only. Optional: PySD for crosscheck, matplotlib for plots, SciPy for calibrate/optimize, networkx for the planarity check. Vensim for native .mdl checks and structure pictures; Vensim DSS or Pro for native result graphs (command scripts)."
 metadata:
-  version: "2.7.2"
+  version: "2.7.3"
 ---
 
 # Vensim 建模、排版与仿真

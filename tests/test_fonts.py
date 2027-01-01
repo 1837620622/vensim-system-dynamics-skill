@@ -306,7 +306,12 @@ def test_vensim_info_font_diagnostics(tmp_path, monkeypatch):
     keys = diagnostics["venple_ini"]["font_keys"]
     assert keys["DefaultFonts"]["slots"][1]["face"] == "Vensim Sans"
     assert diagnostics["venple_ini"]["graph_title_slot"]["size"] == "48"
-    assert diagnostics["wine_font_replacements"]["checked"] is False  # Linux 不读注册表
+    if os.name == "nt":
+        # Windows CI 读注册表：没有 Wine 键时如实报告 checked=True、is_wine=False
+        wine = diagnostics["wine_font_replacements"]
+        assert wine["checked"] is True and isinstance(wine["mappings"], dict)
+    else:
+        assert diagnostics["wine_font_replacements"]["checked"] is False  # 非 Windows 不读注册表
     assert diagnostics["official_basis"]
     # format_info 把字体诊断带进 vensim-info 输出
     info = {"candidates": [], "vrfs": [], "venple_ini": ini, "platform": "win32"}

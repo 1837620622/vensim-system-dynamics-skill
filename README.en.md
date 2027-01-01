@@ -2,7 +2,7 @@
 
 [![Validate skill](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml/badge.svg)](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml)
 [![Release](https://img.shields.io/github/v/release/1837620622/vensim-system-dynamics-skill)](https://github.com/1837620622/vensim-system-dynamics-skill/releases/latest)
-![Version](https://img.shields.io/badge/version-2.11.0-2f6f9f)
+![Version](https://img.shields.io/badge/version-2.11.1-2f6f9f)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)
 ![License](https://img.shields.io/badge/license-source--available%20%7C%20commercial%20paid-8a8a8a)
 

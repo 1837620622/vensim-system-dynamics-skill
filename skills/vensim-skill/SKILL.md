@@ -4,7 +4,7 @@ description: "Build, lay out, check and simulate Vensim system dynamics models (
 license: "Source-available; non-commercial free, commercial licence required; see LICENSE"
 compatibility: "Python 3.10+ on Windows, macOS and Linux (CI: Ubuntu, macOS, Windows; Python 3.10-3.12). Build, layout, check and the built-in simulation use the standard library only. Optional: PySD for crosscheck, matplotlib for plots, SciPy for calibrate/optimize, networkx for the planarity check. Vensim for native .mdl checks and structure pictures; Vensim DSS for command scripts and Changes (.cin) files (not available in PLE or PLE Plus per Ventana documentation)."
 metadata:
-  version: "2.11.0"
+  version: "2.11.1"
 ---
 
 # Vensim 建模、排版与仿真

@@ -1,5 +1,21 @@
 # 更新记录
 
+## 2.11.1（2027-01-02）
+
+v2.11.0 独立复核（零不一致，无 P0/P1/P2）记录的 P3 小项清理。
+
+### 样张与草图总览
+- 三种样式样张改为同一组三情景（基准 / 快速调整 / 提高目标库存，变量 `库存`，`assets/templates/inventory_scenarios.json`）的 4K 实出图：`docs/assets/style_scenarios_default.png`（`default`：Okabe–Ito 配色、1.3 pt 线宽、曲线编号 1/2/3）、`style_scenarios_plain.png`（`plain`：全黑、实线/虚线/点划线 + 编号）、`style_scenarios_report.png`（`report`：Okabe–Ito 配色、1.6 pt 线宽、无曲线编号），差别一眼可见。旧的 `style_plain.png`、`style_report.png` 与 `inventory_scenarios_4k.png`（与 `style_scenarios_report.png` 字节相同）删除，单变量最简示例保留 `style_default.png`；中英文 README 的样式表、图注与正文同步。
+- `preview --view all` 总览合成改进：每个视图先按自身几何渲染，再裁到非背景像素的内容包围盒，所有视图共用同一比例尺（px/单位）与统一外边距纵向排列（之前所有视图被缩放到同一宽度，Delivery、GP 视图的图被放大约 1.8–2.0 倍、与 Demographic 字号不一致）。指定 `--size` 时严格按像素尺寸，比例尺取能同时放下最宽视图与全部视图高度的最大值，余量均分到边距与视图间距。`health_overview_4k.png` 按 `preview --view all --size 2160x3840` 重出（2160×3840，150 dpi）：非背景包围盒占画布 90.0%（原 64.9%，宽 2100/2160 px），三视图字号一致，无裁切、无重叠。Delivery 视图左下角 `Productivity Ratio` / `Workyear Ratio` 一组与主体之间的空白带由 304 px 降到 247 px——该组在参考模型里本来就与主体分离（`layout` 把不连接的这一组排在主体下方），预览不改模型坐标，所以留白仍在；README 中英、`references/APPEARANCE.md` 已把这层关系写如实，不再笼统写「无大片空白」。
+
+### 警告清理
+- `tests/test_p0_fixes.py` 首行 docstring 改为原始字符串，消除 `SyntaxWarning: invalid escape sequence '\h'`。
+- `skills/vensim-skill/scripts/diagnose.py` 与 `vensim_driver.py` 两处 `# nosec` 注释改成 bandit 可解析的 `# nosec B105 # …` / `# nosec B404 # …` 写法，保留具体测试标识与原因、不改屏蔽范围；`bandit -q -r skills/vensim-skill/scripts` 无任何输出、exit 0（原两条 `[manager] WARNING Test in comment …` 消失）。
+- `pytest -q`：**443 passed, 2 skipped, 2 warnings**，仅 `tests/test_fonts.py::test_export_warns_and_logs_missing_glyphs` 故意触发的 2 条缺字警告。
+
+### 版本
+- 版本号升到 2.11.1：`pyproject.toml`、`scripts/version.py`、`SKILL.md`、中英 README 徽章、`tests/test_skill_distribution.py`；`tools/package_release.py --check` → `version 2.11.1 consistent`。
+
 ## 2.11.0（2027-01-02）
 
 ### 新功能：字体工作流（中文不乱码、不缺字）
@@ -22,7 +38,7 @@
 - 新增 `typography_spec()`：`default` / `plain` / `report` 三种样式与 1080p / 2K / 4K 预设共用字号比例（1080p@300dpi 1.0159×、2K 1.3545×、4K 2.0317×；标题 = 正文 +1 pt 即 13 pt@base、轴标题 12 pt、刻度 10.8 pt、图例/曲线编号 11 pt、面板编号 11.4 pt、图内注释 max(7.0, 7.2×scale)；字重统一 Regular、行距 1.25、`tight_layout` pad 0.4 in、刻度朝内长 3.5×scale pt、刻度间距 4×scale pt、边框 0.8×scale pt、图例净距 6 px、负号用 ASCII hyphen），写入 `.plot.json` 的 `typography`；文档见 `references/APPEARANCE.md`、`references/RESULT_PLOTS.md` 与中英文 README。
 - 修复曲线编号裁切：`_place_curve_labels` 改用真实 `Text` 包围盒测量（内置思源黑体的行盒比 `get_text_width_height_descent` 高约 8 px@4K）；曲线终点在坐标区右上角时编号不再压到/越出上边框。
 - 草图 `preview` 的 SVG/HTML 与 `manual.html` CSS 字体栈加入 `"Source Han Sans SC"` 与各平台中文字体。
-- README 中英 4K 样张全部用内置思源黑体重出（`inventory_zh`、`water_feedback_zh`、`ev_adoption_zh_4k`、`style_default/plain/report`、`phase_report`、`grid_report`、`inventory_scenarios(_4k)`、`inventory_monte_carlo`、`health_overview_4k` 与两张放大图），无裁切、无重叠、无大片空白。
+- README 中英 4K 样张全部用内置思源黑体重出（`inventory_zh`、`water_feedback_zh`、`ev_adoption_zh_4k`、`style_default/plain/report`、`phase_report`、`grid_report`、`inventory_scenarios(_4k)`、`inventory_monte_carlo`、`health_overview_4k` 与两张放大图），无裁切、无重叠（`health_overview_4k` 视图内留白来自参考模型布局，2.11.1 已改进总览排版并把表述改如实；`style_plain/report`、`inventory_scenarios_4k` 已在 2.11.1 换成三情景样式样张）。
 
 #### Vensim 字体调查与 `vensim-info` 字体诊断（只读）
 - `vensim-info` 新增 `font_diagnostics`：Vensim 自带字体（`Windows\Fonts` 的 `VensimSansSC-Regular/Bold.otf` 等 26 个 `Vensim*` 文件）、系统 CJK 字体、`venple.ini` 的 `DefaultFonts` / `DefaultFont2` / `DefaultVariableFace` / `GraphFonts` / `GraphLegendFonts` / `PrintFonts` 解析、Wine `Fonts\Replacements` 状态与官方依据（`Vensim.chm` 24165 / 24180 / 23010 / 24305 / 20135 / 24555 / 24715）。

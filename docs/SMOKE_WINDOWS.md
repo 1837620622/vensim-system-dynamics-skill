@@ -62,6 +62,7 @@ Check Model、Units Check、仿真、截图）和手册生成。它是可选的�
   按按钮文字（No / Close / OK）依次点掉，全部 `optional: true`（不出现则跳过）。
 - 命令行 `venPLE64.exe <model.mdl>` 直接打开模型；Ctrl+T → 「Model is OK.」；Ctrl+U → 「Units are OK」或错误计数；
   Ctrl+R 运行生成 `current.vdfx`；选中变量后点左侧 Causes Strip 出堆叠结果图；图窗口 Ctrl+S 存 PNG。
+- 草图渲染（2027-01-01 补充）：Vensim 11.1.0 默认草图渲染器在 Wine 下会把 `shape=1` 单控制点圆弧箭头画成横穿画布的长直线（官方 reference_models 的 teacup/health_model 也复现）；`build`/`layout` 已默认改写为 `shape=3` Polyline Arrow（见 CHANGELOG 未发布节与 VENSIM_EDITIONS.md）。旧模型在 Vensim 11 中可点 View → Compatible graphics 或设置 `%APPDATA%\Vensim\venple.ini` 的 `[vensim] Renderer=1`。Wine 下 `Select View` 等控件中文显示方块时，把 `HKCU\Software\Wine\Fonts\Replacements` 的 MS Shell Dlg/Tahoma 等映射到 Vensim Sans SC（真实 Windows 不需要）。
 - 截图后端：Windows 侧 `PIL.ImageGrab.grab()` 在 Wine 下是全黑（不用它）；`PrintWindow(hwnd, hdc, 2)` 在 Wine 11.23 实测可用
   （1928×1088，与整屏抓取裁 4px 边框后逐像素相等）。`capture`/`manual` 依次尝试 PrintWindow(PW_RENDERFULLCONTENT) →
   PrintWindow(0) → BitBlt，每次做像素判定：全同色/近全黑、黑像素占比 > 50%、灰度级 < 8、尺寸异常都丢弃，全部不可用则该步失败；

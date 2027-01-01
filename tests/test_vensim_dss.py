@@ -84,3 +84,19 @@ def test_vgd_uses_official_keywords_and_rejects_commas(tmp_path):
     bad = {**spec, "scenarios": [{"name": "高温,干燥", "params": {"调整时间": 2}}]}
     with pytest.raises(ValueError, match="逗号"):
         vensim_dss.build_files(MODEL, bad, ["库存"])
+
+
+def test_vensim11_headless_adds_stop_on_error_and_readme(tmp_path):
+    out = tmp_path / "dss11"
+    assert command_vensim_script(MODEL, SPEC, [], out, vensim11=True, headless=True) == 0
+    cmd = (out / "run_all.cmd").read_text(encoding="utf-8").splitlines()
+    assert cmd[2] == "SPECIAL>CONTINUEONERROR|2"
+    assert "CONTINUEONERROR|2" in (out / "README.txt").read_text(encoding="utf-8")
+    headless = (out / "run_headless.txt").read_text(encoding="utf-8")
+    assert "-headless run_all.cmd" in headless
+    # 默认（Vensim 9/10 旧版语义）脚本保持原样，不带 11 专属行
+    old_out = tmp_path / "dss_old"
+    command_vensim_script(MODEL, SPEC, [], old_out)
+    old_cmd = (old_out / "run_all.cmd").read_text(encoding="utf-8").splitlines()
+    assert old_cmd[2] != "SPECIAL>CONTINUEONERROR|2"
+    assert not (old_out / "run_headless.txt").exists()

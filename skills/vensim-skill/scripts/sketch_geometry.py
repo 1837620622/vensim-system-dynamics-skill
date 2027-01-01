@@ -178,6 +178,78 @@ def circle_path(start, control, end, tolerance=0.5):
     return path
 
 
+def arc_polyline_points(start, control, end, source=None, target=None, max_points=16, spacing=8.0):
+    """把单控制点圆弧采样成 Vensim 11 草图渲染器能正确绘制的折线中间点。
+
+    Vensim 11.1.0 默认（未开 Compatible graphics）草图渲染器画 shape=1 的圆弧
+    箭头时，会把弧线错误地续画成横穿整张画布的长直线；shape=3 的多点折线箭头
+    在 11.1.0 的默认与兼容渲染器下都按原路径绘制（官方 Sketch Format 文档：
+    nc 为中间点个数，polyline 可多于 1 个，最多 16 个）。
+
+    中间点沿裁剪到两端文字框/存量框边界后的可见圆弧等距取样（不含两端点），
+    这样 Vensim 画折线时不会把未裁剪的线段压进存量框内部。共线直线返回空列表。
+    """
+    if circle_through(start, control, end) is None:
+        return []
+    path = circle_path(start, control, end)
+    if source is not None and target is not None:
+        path = trim_path(path, source, target)
+    if len(path) < 2:
+        return []
+    cumulative = [0.0]
+    for a, b in zip(path, path[1:], strict=False):
+        cumulative.append(cumulative[-1] + math.dist(a, b))
+    total = cumulative[-1]
+    if total < 4.0:
+        return []
+    count = min(max_points, max(4, round(total / spacing)))
+    points = []
+    cursor = 0
+    for index in range(1, count + 1):
+        goal = total * index / (count + 1)
+        while cursor + 1 < len(cumulative) - 1 and cumulative[cursor + 1] < goal:
+            cursor += 1
+        a, b = path[cursor], path[cursor + 1]
+        span = cumulative[cursor + 1] - cumulative[cursor] or 1.0
+        ratio = (goal - cumulative[cursor]) / span
+        points.append((a[0] + (b[0] - a[0]) * ratio, a[1] + (b[1] - a[1]) * ratio))
+    return points
+
+
+def polyline_arc_control(start, points, end, tolerance=1.6):
+    """识别本技能写出的 shape=3 圆弧折线，返回等价单控制点。
+
+    仅当中间点（至少 4 个）都落在过起点、中点、终点的同一圆上、且按顺序
+    单调排列在同一段圆弧内时返回中间点（供解析归一化为 shape=1 圆弧）；
+    用户手绘折线、垂直箭头不满足共圆条件，返回 None 并保持原样。
+    """
+    if len(points) < 4:
+        return None
+    middle_point = points[len(points) // 2]
+    circle = circle_through(start, middle_point, end)
+    if circle is None:
+        return None
+    center, radius = circle
+    if any(abs(math.hypot(x - center[0], y - center[1]) - radius) > tolerance for x, y in points):
+        return None
+    first = math.atan2(start[1] - center[1], start[0] - center[0])
+    mid_angle = math.atan2(middle_point[1] - center[1], middle_point[0] - center[0])
+    last = math.atan2(end[1] - center[1], end[0] - center[0])
+    sweep = (last - first) % math.tau
+    if (mid_angle - first) % math.tau > sweep + EPS:
+        sweep -= math.tau
+    direction = 1 if sweep > 0 else -1
+    total = abs(sweep)
+    previous = 0.0
+    for x, y in points:
+        angle = math.atan2(y - center[1], x - center[0])
+        relative = ((angle - first) * direction) % math.tau
+        if relative <= EPS or relative >= total - EPS or relative <= previous + EPS:
+            return None
+        previous = relative
+    return (round(middle_point[0]), round(middle_point[1]))
+
+
 def arc_svg_data(view, arrow, path):
     """信息箭头的 SVG 路径数据。
 
@@ -461,8 +533,24 @@ def measure_view(view, clearance=CHECK_CLEARANCE, min_arrow=MIN_VISIBLE_ARROW):
     unsupported = [
         a.obj_id
         for a in information
-        if a.shape not in (0, 1, 4) or (a.shape == 1 and len(a.points) != 1)
+        if a.shape not in (0, 1, 3, 4) or (a.shape == 1 and len(a.points) != 1)
     ]
+    # Vensim 11.1.0 默认草图渲染器（未开 Compatible graphics）会把 shape=1 单控制点
+    # 圆弧续画成横穿画布的长直线；官方参考模型与旧版技能写出的 .mdl 都有此风险。
+    # 本技能新输出默认用 shape=3 多点折线（解析时归一化回 shape=1，source_shape=3）。
+    legacy_arc_arrows = []
+    for a in information:
+        if a.source_shape != 1 or a.shape != 1 or len(a.points) != 1:
+            continue
+        source, target = view.objects.get(a.from_id), view.objects.get(a.to_id)
+        if source is None or target is None:
+            continue
+        dx, dy = target.x - source.x, target.y - source.y
+        chord = math.hypot(dx, dy)
+        px, py = a.points[0]
+        deviation = abs(dx * (source.y - py) - dy * (source.x - px)) / max(1e-9, chord)
+        if deviation > 1.0:
+            legacy_arc_arrows.append(a.obj_id)
     broken = [
         a.obj_id
         for a in view.arrows
@@ -524,6 +612,7 @@ def measure_view(view, clearance=CHECK_CLEARANCE, min_arrow=MIN_VISIBLE_ARROW):
         "arrow_crossings": crossings,
         "flow_crossings": flow_crossings,
         "unsupported_arrows": unsupported,
+        "legacy_arc_arrows": legacy_arc_arrows,
         "short_arrows": short_arrows,
         "time_label_owners": [obj.obj_id for obj in owners],
         "time_label_conflicts": time_conflicts,

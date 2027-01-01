@@ -22,6 +22,13 @@ metadata:
 | GitHub Actions | 只负责冒烟测试与跨平台兼容性回归 | 仓库 CI；真机冒烟需 `VENSIM_PLE_SETUP_URL`（缺失时 skipped） |
 | 验证与真实软件截图 | 仅两种方案：① 本地 Windows / macOS 电脑；② 云 Linux + Wine | 该环境里的 Vensim，按需显式运行 |
 
+## Vensim 版本兼容（9 / 10 / 11）
+
+- 本技能在 **Vensim PLE 11.1.0（Wine 11.23 真实运行）**实测通过检测、打开中文模型、Check/Units、仿真、截图与结构图预览；**Vensim 9/10 在本环境没有可执行文件，未真机实跑**，输出只用 Vensim 5 起沿用的 `V300` 官方草图字段（文档层面与 9/10 兼容）。
+- **Vensim 11 默认草图渲染器**在 Wine 下会把 `shape=1` 单控制点圆弧箭头画成横穿画布的长直线（官方参考模型同样复现）。因此 `build`/`layout` 默认把信息线写成等价的官方 `shape=3` Polyline Arrow（4–16 个采样点，沿裁剪后圆弧）；解析时自动归一化为单控制点圆弧。`layout --arrow-encoding arc`（或配置 `"arrow_encoding": "arc"`）保留旧式写法；`audit` 的 `legacy_arc_arrows` 会警告旧文件里的此类圆弧。打开别人给的旧模型遇飞线，在 Vensim 11 里 View → Compatible graphics（或 `venple.ini [vensim] Renderer=1`）即可。
+- 新建模型的草图头写 `zoom=5`（fit to screen）与 `ppix,ppiy=96`；中文 5 字以上标签按字体留宽不折出孤立尾字。
+- `vensim-script` 增加 `--vensim-11`（`SPECIAL>CONTINUEONERROR|2`）与 `--headless`（附 `vensim -headless run_all.cmd` 说明）；这些是 DSS 能力，已按官方文档适配并有契约单测，本环境只有 PLE，**未在 DSS 真机执行**。官方 10→11/11.1 变化见 [VENSIM_EDITIONS.md](references/VENSIM_EDITIONS.md)。
+
 ## 硬性规则
 
 1. **坐标交给命令，不手写。** 新模型用 `build` 从 JSON 生成，已有模型用 `layout`。不要自己算坐标、改草图记录或画示意图代替 MDL。排版规则（间距、弧度、绕行支路、回路标记位置）已经写在代码里，依据见 [APPEARANCE.md](references/APPEARANCE.md)。新模型的 JSON 从 [ev_adoption_zh.json](assets/templates/ev_adoption_zh.json) 复制起步，视图、links、feedback_loops 和命名都照它的写法。
@@ -64,6 +71,7 @@ metadata:
 ./skill.sh feedback work/model.mdl --spec model.json --strict
 ./skill.sh layout work/model.mdl --output work/model_layout.mdl          # 默认 auto
 ./skill.sh layout work/model.mdl --output work/redrawn.mdl --mode natural
+./skill.sh layout old.mdl --output work/old_v10.mdl --arrow-encoding arc   # 保留旧式 shape=1 圆弧（默认 polyline 兼容 Vensim 11）
 ./skill.sh visual work/model_layout.mdl --strict
 ./skill.sh simulate work/model_layout.mdl --output results/base.csv     # 不写 --var 导出全部变量；--format json / --long 可选
 ./skill.sh diagnose work/model_layout.mdl --output results/diagnose.json --dt-check   # 别名 debug
@@ -76,7 +84,7 @@ metadata:
 ./skill.sh convergence work/model_layout.mdl --var 库存 --output results/convergence.json
 ./skill.sh calibrate work/model_layout.mdl --spec calibration.json --data observed.csv --output-dir results/fit
 ./skill.sh optimize work/model_layout.mdl --spec policy.json --output-dir results/policy
-./skill.sh vensim-script work/model_layout.mdl --spec experiment.json --output-dir results/dss   # Vensim DSS 原生结果图
+./skill.sh vensim-script work/model_layout.mdl --spec experiment.json --output-dir results/dss   # Vensim DSS 原生结果图（--vensim-11 / --headless 适配 11.1）
 # Windows 真机（需本机安装 Vensim；其他平台只能 --check）：
 ./skill.sh vensim-info
 ./skill.sh vensim-selftest --output-dir results/selftest

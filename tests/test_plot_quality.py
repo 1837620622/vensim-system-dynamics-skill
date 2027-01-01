@@ -338,16 +338,18 @@ def test_phase_has_equal_aspect_start_marker_and_bounded_arrows():
 
     results = model_results()
     config = load_plot_config(theme="report")
+    # 库存(件) 与 补货(件/Month) 量纲不同：不强制等比例，改自适应填满并标注量纲提示。
     figure = phase_figure(results, "库存", "补货", "补货 (件/Month)", config=config)
     figure.canvas.draw()
     axis = figure.axes[0]
-    assert axis.get_aspect() == 1.0
+    assert axis.get_aspect() == "auto"
     x_lo, x_hi = axis.get_xlim()
     y_lo, y_hi = axis.get_ylim()
     xs = [v for _, r in results for v in r.series["补货"]]
     ys = [v for _, r in results for v in r.series["库存"]]
     assert x_lo <= min(xs) and x_hi >= max(xs)
     assert y_lo <= min(ys) and y_hi >= max(ys)
+    assert any("Units differ" in text.get_text() for text in axis.texts)
     # 起点：每条曲线一个空心圆标记
     starts = [
         line for line in axis.lines if line.get_linestyle() == "None" and line.get_marker() == "o"
@@ -360,9 +362,19 @@ def test_phase_has_equal_aspect_start_marker_and_bounded_arrows():
     arrows = [text for text in axis.texts if getattr(text, "arrow_patch", None) is not None]
     assert 0 < len(arrows) <= config["phase_arrows"] * len(results)
     plt.close(figure)
-    # 指定范围时严格使用给定上下限，仍保持等比例
+
+    # 同量纲（两轴都标为件）仍保持等比例；指定范围时严格使用给定上下限。
+    same = []
+    for label, result in results:
+        meta = {**result.metadata, "variable_units": {"库存": "件", "补货": "件"}}
+        same.append((label, SimpleNamespace(times=result.times, series=result.series, metadata=meta)))
+    figure = phase_figure(same, "库存", "补货", "补货 (件)", config=config)
+    axis = figure.axes[0]
+    assert axis.get_aspect() == 1.0
+    assert not any("Units differ" in text.get_text() for text in axis.texts)
+    plt.close(figure)
     figure = phase_figure(
-        results, "库存", "补货", "补货 (件/Month)", config=config, xlim=(10, 25), ylim=(90, 220)
+        same, "库存", "补货", "补货 (件)", config=config, xlim=(10, 25), ylim=(90, 220)
     )
     axis = figure.axes[0]
     assert axis.get_aspect() == 1.0

@@ -126,7 +126,7 @@ of the Vensim configurations”，即各版本都没有内置的模型规模上�
 - **启动对话框**：每次启动约 6–9 秒内出现顶层窗口 `Check for updates`（class `#32770`：Static 问题句 + Button `&Yes`/`&No`）、`Vensim Splash`（class `wxWindowNR`，即 About：Button `Check Now`/`Close`/`Check for updates on startup` 复选框）与主窗。`find_window` 默认跳过 Splash/About/消息框和启动初期只叫 `Vensim` 的临时窗，等主窗标题出现 `Workbench Variable`；`dismiss_dialog` 按**按钮文字 + class 含 Button** 的控件匹配（避免像旧版那样把 BM_CLICK 发给 Static `Model is OK.` 而关不掉对话框）；`run_simulation` 在模型目录已有 `current.vdfx` 时自动点掉「Question from Vensim」（覆盖询问）的 Yes，并核对目录里确实出现新的 `.vdfx`。`quit` 发 WM_CLOSE 再结束进程（Wine 下 Alt+F4 与 Ctrl+Q 不可靠）。`simulation_setup`（Ctrl+E）在 PLE 上实测无反应，动作在 PLE/PLE+/Reader 上直接报错（官方 Model Menu：只有 Pro/DSS 有 Simulation Setup）。
 - **PLE 上实测可行的操作**：命令行 `venPLE64.exe <model.mdl>` 直接打开模型（标题 `Vensim® PLE 11.1.0 : <model> : Workbench Variable : <var>`）；Ctrl+T → 「Message from Vensim」对话框 Static `Model is OK.`；Ctrl+U → `Units are OK` 或错误计数；Ctrl+R 在模型同目录生成 `current.vdfx`（6,603 B）与 `<model>.3vmfx`（13,466 B）；点草图变量（1920×1080 最大化下「库存」约 (301,258)）后点左侧 Causes Strip（约 (16,395)）出 `Strip | Causes for 库存` 堆叠图；图窗聚焦后 Ctrl+S → `Save Graph` 保存 PNG（中文标题正常）。PLE 不支持 `.cmd`/`.cin`/`.vgd` 脚本，模板不含 `command_script`。
 - **窗口与截图**：Wine 下 Windows 侧 `PIL.ImageGrab.grab()` 全黑不可用；`PrintWindow(hwnd, hdc, 2 /*PW_RENDERFULLCONTENT*/)` 实测可用（0.089 s，最大化主窗 GetWindowRect `[-4,-4,1924,1084]` = 1928×1088，裁掉外圈 4px 后与 Linux 整屏抓图逐像素相等；flag 0 与 BitBlt 结果也相同）。截图后端依次尝试 PrintWindow(PW_RENDERFULLCONTENT) → PrintWindow(0) → BitBlt，逐张判定：全同色/近全黑、黑像素占比 > 50%（未画完的半成品窗口或被模态框遮挡的目标窗口，例如 67.7% 黑的启动图）、灰度级 < 8、尺寸异常都丢弃换下一个后端；全部不可用则该步失败。`focus()` 只在 `IsIconic`（最小化）时才 SW_RESTORE，已最大化/正常窗口只 SW_SHOW + BringWindowToTop + SetForegroundWindow（旧版 SW_RESTORE 会把 1928×1088 主窗缩回 800×600）。
-- **中文显示**：安装包自带 `Vensim Sans SC` 装进 Windows\Fonts 后草图变量名/菜单/对话框/轴单位正常；屏幕上图表标题部分中文是方块（Vensim 自身不回退中文字体），但图窗 Ctrl+S 保存出的 PNG 中文标题正常。
+- **中文显示**：安装包自带 `Vensim Sans SC` 装进 Windows\Fonts 后草图变量名/菜单/对话框/轴单位正常；屏幕上图表标题部分中文是方块（Vensim 自身不回退中文字体），但图窗 Ctrl+S 保存出的 PNG 中文标题正常。Wine 下 wx 界面控件字体（`MS Shell Dlg`/`Tahoma`）缺中文字形时 `Select View` 等下拉框显示方块：把 `HKCU\Software\Wine\Fonts\Replacements` 中 `MS Shell Dlg`、`MS Shell Dlg 2`、`Tahoma`、`Microsoft Sans Serif`、`Arial`、`Segoe UI` 映射到 `Vensim Sans SC` 后中文正常（真实 Windows 不需要）。
 
 ## 能力矩阵补充键（About 实测，2027-01-01）
 
@@ -144,6 +144,46 @@ of the Vensim configurations”，即各版本都没有内置的模型规模上�
 | `user_interfaces` | User interfaces | 置灰 | pro/dss（未核实） | |
 | `external_functions` | External functions | 置灰 | dss（未核实） | 文档表把外部函数列为 DSS 能力 |
 | `odbc` | ODBC | 置灰 | dss（未核实） | 文档表把 ODBC 列为 DSS 能力 |
+
+## Vensim 10 → 11 / 11.1 官方差异与本技能适配（2027-01-01 核对）
+
+来源：本机安装包自带帮助 `Vensim.chm` 解包后的 `vensim-11.htm`、`vensim-11_1.htm`、`24305.htm`（Sketch Object Detail）、`ref_sketch_format.htm`（Sketch Format）、`special_continueonerror.htm`、`ref_cmd_supported.htm`、`ref_cmd_table.htm`，以及官方更新说明页
+<https://vensim.com/documentation/vensim-11.html>。以下按官方原文归类，未在真机验证的条目一律注明。
+
+### Vensim 11（2026-10）→ 11.1.0（2026-11）官方变化
+
+**全版本（PLE 也包含）**
+- Runs Compare 工具（11.1 增加精度控制、全精度保存、标注 SyntheSim overrides）；Model > Compare 以表格窗口显示。
+- XMILE 导入导出增强（多数模型含图形）；Mac 细节、暗色模式、Cmd-W 修复。
+- 跨平台统一 IEEE754 浮点错误行为；Synthesim override 模式（11.0 引入 FREEZE/LIMIT/PERTURB，11.1 增加 OFFSET，PERTURB 改为始终乘性）；Synthesim 遇浮点错误记录位置并保存部分运行。
+- 所有版本内置 AI companion（11.1 把当前版本类型告知 AI companion）；注释拼写检查、注释框独立字体；模型保存 Capitalize by type。
+- 外部程序改动模型文件时提示重载（可设自动重载）；打开超过 10 个模型时警告。
+- **Windows 草图绘制重写（"Sketches draw faster on Windows"）**、底部草图工具条过窄时进溢出菜单；修复导出草图 SVG/WMF/bitmap 失败；修复长行折行拆开多字节字符导致文件非 UTF-8；11.0 移除了负数随机种子选择旧采样器的行为（负种子按绝对值）。
+- 11.1：双精度输入方程数字（>7 位有效数字按原值）；`.tab`/`.dat` 与优化报告按最少可读回位数输出；Table 工具新显示；Bar Graph/Stats 更好轴标签并从全部已载入运行取范围；DERIVN 修复；图上有图时热键失效修复；若干崩溃修复。
+
+**PLE+/PRO/DSS**
+- Structural dominance（loop impact 回路分析，11.1 Loop analysis 进入 PLE+）；Simulation replay（11.1 重放查看器新增 Forces on one stock、Eigen lens、多种模式、清除选择等）；新模型读 `.cin`/`.out` 常量默认用双精度，已有模型保持原设置；11.1 Loop analysis 度量 DERIVN 对 Jacobian 的贡献并警告有状态函数漏项；修复重放查看器空白与旧运行不兼容。
+
+**DSS**
+- Heart of the system（11.1 增加 Trajectory 轨迹）；Eigenvalue loop analysis（11.1 分块均衡、等阶段链特征值分组、`_linear_eigen.tab` 新列与 eigenvec_rel 等）；VenAgent AI 支持扩展（AI 菜单启动 Claude 并显示日志/笔记本）；Kalman filtering 大幅增强（`:KFVERSION=2` 可给流量噪声与标准差/方差作为存量比例、`:TEMPLATE`、`:HUBER`、`:JOSEPH`、`:START`，关键字大小写不敏感，协方差在 TIME STEP 小于数据间隔时正确传播）；优化 `.out`/`.cin` 17 位全精度；新 PERT3/PERT4 先验；LOGNORMAL 先验密度修正（原缺换元项，中位数偏大 `exp(sd^2)` 倍，约 sd=0.2 时 4%）；PERT 归一化；先验边界反向自动交换；Simulation Control 增加 Heart of the system / eigenvalue / loop impact 复选框；编译仿真拆成多个 C 文件并在 Windows 并行编译（COMP 目录的 `simext.c`/`vensim.h`/构建脚本须与本版本配套，`MDLDP64.BAT` 模板更名）；外部函数 `VECTOR_ARG` 参数；字符串变量并行崩溃修复；11.1 Sens2All 扰动尺寸进 Simulation Control 高级页（默认 0.1/0.1/1e-6），PRIMM/SURD/EMA 新工具。
+
+**Command Scripts（DSS）**
+- `-headless`：无窗口运行命令脚本，隐含 `-log`，会等待用户的提示自动取取消答案；`-venagent` 是 `-log` 的同义词；`-headless` 时关闭崩溃报告。
+- `SPECIAL>CONTINUEONERROR|2`：命令失败即停止并以非零退出码退出；命令行直接指定的脚本默认就是 2（双击/界面打开默认 0）。
+- 脚本会等待 `SPECIAL>LOADMODEL` 等长命令完成再执行下一条；Runs Compare 与 Synthesim overrides 可脚本化；11.1 `SIMULATE>OVERRIDE` 支持下标元素名、`SYNTHESIM>RESET` 复位常量/lookup/override、`SIMULATE>SENS2ALL_STEP`。
+- 这些属 DSS 许可；本环境只有 PLE 11.1.0，**已按官方文档在 `vensim_dss.py` 中适配（`--vensim-11` / `--headless`）并用 mock/契约单测覆盖，但未在 DSS 真机执行**。
+
+**相对 Vensim 10（10.0/10.1/10.3）的主要新增**
+- Sensitivity2All（Sens2All，PLE 11.1 About 亮起但官方对照表仍把敏感性列 PLE+ 以上，门控按官方表）、多核并行敏感性/优化、Causal table、Run configuration pre/post 命令、重设计公式编辑器、色觉友好（Okabe–Ito）默认色板、多数据集同时导出（以上来自官方 11 更新页/对照表与既有 VENSIM_EDITIONS 资料；**本环境没有 Vensim 10，未做 10→11 的实机对照**）。
+
+### 草图渲染实测（Vensim PLE 11.1.0，Wine 11.23；Windows 桌面未验证）
+
+- **现象**：Vensim 11.1.0 默认草图渲染器把 `shape=1` 的单控制点圆弧箭头画成横穿画布的长直线（飞线），模型挤在左上角时尤其明显。官方自带的 `reference_models/teacup.mdl`、`health_model.mdl` 与官方示例 `CUST1.MDL` 同样复现；直线箭头、双线管道和 `shape=3` Polyline Arrow 正常。Vensim 10 的截图没有此问题（用户反馈；本环境无 Vensim 10 可执行文件，未复验）。
+- **官方格式核对**：按 `Vensim.chm` 的 `24305.htm`，箭头记录是 `1,id,from,to,shape,hid,pol,thick,hasf,dtype,res,color,font,np|plist`。旧示例的 `shape=1, np=1, pol=43/45, hasf=1, color=0-0-0` 字段完全符合官方格式；在 Vensim 11.1.0 里打开后 Ctrl+S 另存，Vensim 自己写回的记录仍是同一格式（仅把 `font` 规范成 `|||0-0-0`、管道中点重算），说明不是文件字段非法。
+- **开关**：View 菜单 → `Compatible graphics` 立即恢复正常（会话内有效，不写回 .mdl）；`venple.ini [vensim] Renderer=1` 等效且跨会话生效（0=默认）。Vensim 11 新增的这项开关是官方给新旧图形后端留的退路。
+- **本技能修复**：`build`/`layout` 默认把信息线圆弧写成官方 `shape=3` Polyline Arrow，中间点沿裁剪到文字框/存量框边界后的可见圆弧等距取 4–16 个（官方上限 16）。这样的 `.mdl` 在 Vensim 11.1.0 **默认渲染器**与 Compatible graphics 下都干净显示（实测）；解析时自动还原为单控制点圆弧继续参与几何检查（`source_shape=3`）。旧式 `shape=1` 写法可用 `layout --arrow-encoding arc`（或配置 `arrow_encoding:"arc"`）保留；`audit` 对带非共线 `shape=1` 圆弧的旧文件给出 `Vensim 11 渲染风险` 警告（`legacy_arc_arrows`）。
+- **缩放与 DPI**：草图头 `$` 行 `ppix,ppiy,zoom,tf` 写 `96,96,5,0`：Vensim 11.1.0 中 zoom=5 表示 fit to screen（实测 inventory 填满窗口 394%），ppix/ppiy=96 对应本机 DPI；官方 `teacup.mdl` 用 72 ppi 在 11.1.0 默认打开 Zoom Level 6%。Vensim 10 是否同样按 96 ppi/zoom=5 处理未在本环境复验（官方 Sketch Format 文档对该字段的说明一致）。
+- **兼容边界**：`shape=3` Polyline Arrow 与 `V300` 是 Vensim 5 起就有的官方格式（`24305.htm`），按官方文档 Vensim 9/10 同样解析；**本环境只有 Vensim 11.1.0 真机，Vensim 9/10 未实跑**，文档与报告里不得写成 10 实测通过。
 
 ## 来源链接
 

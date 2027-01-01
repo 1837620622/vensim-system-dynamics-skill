@@ -56,7 +56,13 @@ def route_view(lines, view, positions, config):
     for arrow in routeable:
         if arrow.obj_id in chosen:
             old = lines[arrow.line_index]
-            lines[arrow.line_index] = update_arrow_line(old, chosen[arrow.obj_id][0], config)
+            lines[arrow.line_index] = update_arrow_line(
+                old,
+                chosen[arrow.obj_id][0],
+                config,
+                current.objects.get(arrow.from_id),
+                current.objects.get(arrow.to_id),
+            )
             changed += old != lines[arrow.line_index]
     for arrow in current.arrows:
         if not arrow.is_physical_flow and arrow.obj_id not in chosen:

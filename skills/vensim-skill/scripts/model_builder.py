@@ -224,6 +224,16 @@ def _model_text(spec):
     _validate_time_settings(t0, tf, dt, sp)
     simulate(parsed, t0, t0, dt, sp)
 
+    def word_half_width(name, flow=False):
+        # Vensim 的中文字形比 0.55em 宽：4 字以内沿用原宽度，5 字及以上按
+        # text_width 半宽再留 12px 内边距，避免折出一个孤立尾字。
+        from sketch_geometry import text_width
+
+        base = max(30 if flow else 32, len(name) * 6 + (0 if flow else 6))
+        if len(name) >= 5 and any(ord(c) >= 0x2E80 for c in name):
+            base = max(base, text_width(name, 12) / 2 + 12)
+        return base * font_scale
+
     def _view_records(members):
         """生成一个视图的对象与连线记录；其他视图的变量以影子引用出现。"""
         view_stocks = {name: item for name, item in stocks.items() if name in members}
@@ -389,7 +399,7 @@ def _model_text(spec):
                 name,
                 label_x,
                 label_y,
-                max(30, len(name) * 6) * font_scale,
+                word_half_width(name, flow=True),
                 12 * font_scale,
                 40,
                 -1,
@@ -429,9 +439,7 @@ def _model_text(spec):
             ):
                 default = [center[0], max(50, center[1] - 125)]
             x, y = item.get("position", default)
-            ids[name] = object_record(
-                10, name, x, y, max(32, len(name) * 6 + 6) * font_scale, 12 * font_scale
-            )
+            ids[name] = object_record(10, name, x, y, word_half_width(name), 12 * font_scale)
         shadows = {}
         for name, eq in originals.items():
             if name not in members:
@@ -446,7 +454,7 @@ def _model_text(spec):
                         dep,
                         tx - 150,
                         ty - 60,
-                        max(32, len(dep) * 6 + 6) * font_scale,
+                        word_half_width(f"<{dep}>"),
                         12 * font_scale,
                         shadow=True,
                     )
@@ -600,7 +608,7 @@ def _model_text(spec):
             r"\\\---/// Sketch information - do not modify anything except names",
             "V300  Do not put anything below this section - it will be ignored",
             "*" + view_name,
-            f"$192-192-192,0,{font}|{font_size}||0-0-0|0-0-0|0-0-0|-1--1--1|-1--1--1|96,96,100,0",
+            f"$192-192-192,0,{font}|{font_size}||0-0-0|0-0-0|0-0-0|-1--1--1|-1--1--1|96,96,5,0",
             *_view_records(members),
         ]
     sketch_lines += ["///---" + chr(92) * 3, ""]

@@ -1,5 +1,21 @@
 # 更新记录
 
+## 未发布（Vensim 11.1.0 草图飞线兼容修复，待复核后发版）
+
+### 根因（真 Vensim 11.1.0 实测，2027-01-01）
+- **不是模型文件字段非法**：官方 Sketch Object Detail 的箭头记录 `1,id,from,to,shape,hid,pol,thick,hasf,dtype,res,color,font,np|plist` 与示例 `.mdl` 逐字段对得上；Vensim 11.1.0 打开旧示例后 Ctrl+S 另存，写回的箭头几何字段不变（仅 font 规范成 `|||0-0-0`、管道中点重算）。
+- **Vensim 11.1.0 默认草图渲染器（Windows 草图绘制重写）** 在 Wine 11.23 下把 `shape=1` 单控制点圆弧箭头续画成横穿整张画布的长直线：官方自带 `reference_models/teacup.mdl`、`health_model.mdl` 与示例 `CUST1.MDL` 同样复现；把控制点改成共线（直线）、或把箭头切成 4–16 点的 `shape=3` Polyline Arrow 就正常。View → Compatible graphics（或 `venple.ini [vensim] Renderer=1`）立即恢复；旧示例在 Vensim 10 的截图无此问题（用户反馈；本环境无 Vensim 10 可执行文件，未复验）。真实 Windows 桌面是否同样表现未验证。
+- **示例挤在左上角/中文折字**：示例由 natural 排版生成，坐标本身紧凑；旧草图头 `zoom=100` 在 1920 宽窗口只占一角，且 Vensim 11 对 72 ppi 的官方 teacup.mdl 打开为 Zoom 6%；Vensim 11 中文字形比 0.55em 宽，5–6 字中文名和 `<影子名>` 会被折出一个孤立尾字。Wine 下 wx 界面控件字体缺中文字形，`Select View` 等下拉框显示方块（用 Wine 注册表 Fonts\Replacements 映射到 Vensim Sans SC 可修，真实 Windows 不需要）。
+
+### 修复
+- **`.mdl` 草图输出（Python ↔ Vensim 11 核心对接）**：`build`/`layout` 默认把信息线圆弧写成 `shape=3` Polyline Arrow（沿裁剪到文字框/存量框边界后的可见圆弧等距取 4–16 个中间点，官方上限 16）；在 Vensim 11.1.0 默认与 Compatible graphics 渲染器下都按原路径绘制，双线管道/直线箭头不受影响。解析时把共圆且单调的 `shape=3` 折线归一化回单控制点圆弧继续参与几何检查（`source_shape=3`），用户手绘折线保持原样。`layout --arrow-encoding arc`（配置 `arrow_encoding:"arc"`）保留旧式 `shape=1`。`audit`/`visual` 新增 `legacy_arc_arrows`，对旧文件里的非共线 `shape=1` 圆弧打印 `Vensim 11 渲染风险` 警告。
+- **示例与新建模型**：草图头 `zoom` 改 `5`（fit to screen，实测填满窗口），ppix/ppiy 保持 96；中文 ≥5 字变量与流量名按 `text_width` 加宽（≤4 字保持原宽度，不改变既有简明版面），影子尖括号宽度加 12px；三个中文示例用修复后的 `build` 重建（`inventory_zh.mdl`、`water_feedback_zh.mdl`、`ev_adoption_zh.mdl`），全部 `visual --strict` 零问题；真 Vensim 11.1.0 默认渲染器截图线条干净、标签不折字、铺满窗口。
+- **相位图**：`phase_figure` 只在两轴量纲相同（或显式 `equal_aspect=True`）时强制 `aspect=1`；量纲不同/未标注时改自适应坐标铺满画布并在图内右上角标注 `Units differ (x: …, y: …); axes not equal-scaled`，清单新增 `phase_aspect`、`phase_units`、`phase_note`，解决 `件` 对 `件/Month` 被压成一根斜线加一片空白的问题。
+- **Vensim 11 接口**：`vensim-script` 增加 `--vensim-11`（写入 `SPECIAL>CONTINUEONERROR|2`）与 `--headless`（附 `vensim -headless run_all.cmd` 批处理说明）；`venple.ini` 读取新增 `sketch_renderer`（Renderer=0 默认/1 兼容）；`WINE_OBSERVED.sketch_renderer` 记录渲染器实测。DSS 专属能力按官方文档适配并有契约单测，未在 DSS 真机执行。
+- **文档**：README 中英新增「版本兼容（Vensim 9 / 10 / 11）」；`VENSIM_EDITIONS.md` 新增 Vensim 10→11/11.1 官方差异（Runs Compare、XMILE、Synthesim overrides、AI companion、PLE+/DSS 新特性、Command Scripts `-headless`/`CONTINUEONERROR|2`、对比 Vensim 10 的 Sens2All/多核/色觉友好色板等）与草图渲染实测节；`APPEARANCE.md`、`RESULT_PLOTS.md`、`SKILL.md`、`layout_config.json` 同步。明确区分「Vensim 11.1.0 真机实测」与「Vensim 9/10 依官方 V300 规范兼容、本环境未实跑」。
+- **测试**：新增 `tests/test_sketch_geometry.py`（polyline 编码/归一化/arc 选项/legacy 警告）、`tests/test_vensim_dss.py`（11 脚本选项）；更新相位图测试为同量纲等比例、异量纲自动 + 量纲提示。本地 `pytest` 395 passed / 30 skipped，`ruff check` 通过。
+
+
 ## 2.9.0
 
 ### 真机实跑缺陷修复（P0/P1）、多视图与影子默认、4K 默认（2027-01-01 复核补充）

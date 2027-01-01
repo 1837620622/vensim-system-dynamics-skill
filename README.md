@@ -42,6 +42,12 @@
 | GitHub Actions | 只负责冒烟测试与跨平台兼容性回归（Ubuntu/macOS/Windows × Python 3.10–3.12；沙箱冒烟 `tests/test_sandbox_smoke.py` 必跑；真机冒烟 workflow 需 `VENSIM_PLE_SETUP_URL`，缺失时标记 skipped） | 仓库 CI |
 | 验证与真实软件截图 | 仅两种方案：① 本地 Windows / macOS 电脑；② 云 Linux + Wine。按需显式运行 `vensim-info`、`capture`、`vensim-selftest`、`manual` | 该环境里已安装的 Vensim |
 
+## 版本兼容（Vensim 9 / 10 / 11）
+
+- **实测范围**：Vensim PLE 11.1.0 x64（Build TK-2026-11-20.561，Wine 11.23 + Xvfb 真实运行）实测通过——安装/版本检测、打开中文模型、Check/Units、仿真、Causes Strip 截图、`vensim-selftest`/`manual`/`capture`、结构图预览；真实 Windows 桌面尚未验证。**Vensim 9/10 本环境没有可执行文件，未真机实跑**；写出的 `.mdl` 只用 Vensim 5 起沿用的 `V300` 规范字段（官方 `Sketch Format` / `Sketch Object Detail` 文档），按文档与 9/10 兼容。
+- **Vensim 11 草图渲染差异**：11.1.0 重写了 Windows 草图绘制，默认渲染器在 Wine 下会把旧式 `shape=1` 单控制点圆弧箭头画成横穿画布的长直线（官方自带 teacup/health 模型同样复现）；直线、管道和 `shape=3` Polyline Arrow 正常。`build`/`layout` 因此默认把信息线圆弧写成等价的 `shape=3` 折线（沿裁剪后圆弧取 4–16 个中间点），在 11.1.0 默认与 Compatible graphics 渲染器下均干净显示；解析时自动还原为圆弧参与检查。旧式写法可用 `layout --arrow-encoding arc` 保留；`audit` 会警告旧文件中的 `shape=1` 非共线圆弧。在 Vensim 11 里打开别人给的旧模型如遇飞线，点 View → Compatible graphics（或 `%APPDATA%\Vensim\venple.ini` 的 `[vensim] Renderer=1`）即可恢复正常。
+- **新版界面/脚本**：新建模型的草图头写 `zoom=5`（fit to screen）与 `ppix,ppiy=96`，打开即铺满窗口；中文标签宽度按字体留足，不再折出孤立尾字。`vensim-script` 增加 `--vensim-11`（写入 `SPECIAL>CONTINUEONERROR|2`，命令失败即停并返回非零退出码）与 `--headless`（附 `Vensim 11 DSS` 的 `vensim -headless run_all.cmd` 批处理说明）。DSS 专属脚本能力（`-headless`、命令脚本）已按官方文档适配并用契约单测覆盖，但本环境只有 PLE，**未在 DSS 真机执行**。Vensim 11 / 11.1 的官方功能变化（Runs Compare、XMILE、Synthesim overrides、AI companion、Kalman `:KFVERSION=2` 等）与 9/10/11 兼容边界见 [VENSIM_EDITIONS.md](skills/vensim-skill/references/VENSIM_EDITIONS.md)。
+
 ## 工作流程
 
 ```mermaid
@@ -241,7 +247,7 @@ cd vensim-system-dynamics-skill/skills/vensim-skill
 几条主要规则和依据：
 
 - 存量方框最小 96×48（官方示例中位数约 104×56），中文名 10 个字以内一行写完，更长的折成长度相近的两行；云到阀门 80px，阀门到存量不少于 120px（官方示例中位数 76px、124px）。
-- 信息线是单控制点圆弧，弧度（矢高/弦长）目标 0.12（官方示例中位数 0.14）；只在弧线会交叉或擦字时用直线。
+- 信息线几何是三点圆弧（单控制点，矢高/弦长目标 0.12，官方示例中位数 0.14；只在弧线会交叉或擦字时用直线）。写进 `.mdl` 默认是等价的 `shape=3` Polyline Arrow（4–16 个采样点），兼容 Vensim 11 默认草图渲染器；`layout --arrow-encoding arc` 可写回旧式 `shape=1` 单控制点圆弧。
 - 存量链水平排列，相邻两行中心至少隔 200px（教材模型中位数约 180px）。跳过中间存量的流量画成绕行支路或直角折线管道，两种画法都取自 Duggan 教材原图。
 - R/B 回路标记在排版时是占位的节点：被所属回路的中心吸引、落在回路里面，其他变量围绕它排布，圈的方向按回路走向画；隐藏的变量连同进出箭头一起不画（Vensim Hide/unhide 文档）。
 - 每条箭头都标正负号，这是原则性要求（2.6.0 起）。方程推不出的用基准运行数值偏导，再推不出的（时间开关、平滑时间、分母可正可负的比值）由建模者在 `links` 里写明并注明成立条件；已有 MDL 用 `fix --apply-polarity` 补写推得出的符号，推不出的会逐条列出。规则见 [FEEDBACK.md](skills/vensim-skill/references/FEEDBACK.md)。

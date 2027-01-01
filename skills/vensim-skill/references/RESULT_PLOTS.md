@@ -35,7 +35,7 @@
 ## 视角：坐标范围与相位图
 
 - `--xlim 下限,上限`、`--ylim 下限,上限`（也接受 `下限..上限`）指定显示范围，适用于折线、分位带、相位图和小多图（小多图只接受 `--xlim`）。默认范围见上表“坐标轴”。
-- 相位图（`--plot-style phase --x-var X`）：两轴**等比例**（同一个数据单位在横纵轴上长度相同，`aspect=1`）；每条曲线起点画空心圆，沿轨迹加少量方向箭头（默认 2 个，`phase_arrows` 可设 0–4）；未指定 `--xlim/--ylim` 时，默认画布按数据长宽比收紧，较窄方向按坐标区宽高比补足范围使坐标区铺满画布（只扩大、不缩小，刻度仍为整步长）；同时指定上下限时严格按给定范围，坐标框自动缩边保持等比例。
+- 相位图（`--plot-style phase --x-var X`）：**只有两轴量纲相同**（各情景变量单位元数据一致且相同）时才强制两轴等比例（`aspect=1`）——未指定 `--xlim/--ylim` 时画布按数据长宽比收紧、较窄方向补足范围使坐标区铺满，同时指定上下限时严格按给定范围并自动缩边；**两轴量纲不同或未标注**时改用自适应坐标铺满画布（`aspect="auto"`），在图内右上角标注量纲提示，清单写 `phase_aspect`、`phase_units`、`phase_note`，不再把 `件` 对 `件/Month` 压成一根斜线加一片空白。每条曲线起点画空心圆，沿轨迹加少量方向箭头（默认 2 个，`phase_arrows` 可设 0–4）。
 - 小多图（`--plot-style grid`）：每个变量一个子图、最多 2 列；奇数个变量时最后一个子图横跨两列，没有半个空格；各子图共用横轴范围、纵轴各自按数据取整；`--panel-labels` 给每个子图加 `(a)(b)(c)` 面板编号；图例放图下方居中，坐标区自动上移避让。
 
 ## 出图质量验收标准（测试 `tests/test_plot_quality.py` 逐条断言）
@@ -44,10 +44,10 @@
 | --- | --- | --- |
 | 留白 | 单幅结果图/相位图：非背景像素包围盒 ≥ 画布宽 90%、高 85%、面积 75%；小多图：90% / 85% / 78%；结构图定尺寸 4K/1080p 保持真实长宽比、面积 ≥ 55%，默认按内容收紧 | 期刊图版要求图形铺满版心、削去多余白边；阈值为本仓库实测值（当前样张折线/小多图面积约 0.91–0.94，相位图约 0.90） |
 | 图例与标签 | 图例包围盒与任一曲线（加密采样点）不相交；每条曲线编号 ≤ 1 个；编号框互不相交、不出坐标区、不压图例；所有文字不越出画布 | Rougier 等（2014）*Ten Simple Rules for Better Figures*（PLOS Comput Biol 10(9):e1003833）；Rahmandad & Sterman（2012） |
-| 比例与范围 | 横轴 = 数据全程；纵轴覆盖全部数据、两端取整、总留白 ≤ 数据跨度的 40%；刻度为整步长；相位图两轴等比例；小多图各子图横轴一致 | Rougier 等（2014）；Rahmandad & Sterman（2012） |
+| 比例与范围 | 横轴 = 数据全程；纵轴覆盖全部数据、两端取整、总留白 ≤ 数据跨度的 40%；刻度为整步长；相位图同量纲时等比例、异量纲时自适应并标注量纲提示；小多图各子图横轴一致 | Rougier 等（2014）；Rahmandad & Sterman（2012） |
 | 配色 | `default`/`report` 使用 Okabe–Ito 色盲安全配色；`plain` 全黑 + 线型 + 编号；同一次实验或目标流程内配色与情景顺序一致 | Okabe & Ito（2008）*Color Universal Design*；Nature/PLOS 图件指南 |
 | 字号 | 画布缩到单栏 3.5 in（1/4 页宽）时最小有效字号 ≥ 6.0 pt（默认正文 12 pt、刻度 10.8 pt、图例 11 pt） | 期刊图件指南常见下限 5–7 pt（PLOS、Nature）；脚本 `effective_font_points()` 计算并写入清单 |
-| 视角 | 相位图等比例、起点空心圆、受控方向箭头（≤ 4/曲线）；结构图按视图 `--view` 或 `--view all` 一览导出；流向按 [APPEARANCE.md](APPEARANCE.md) 左→右为主 | 本仓库规范；Vensim 视图约定 |
+| 视角 | 相位图同量纲等比例 / 异量纲自适应 + 量纲提示、起点空心圆、受控方向箭头（≤ 4/曲线）；结构图按视图 `--view` 或 `--view all` 一览导出；流向按 [APPEARANCE.md](APPEARANCE.md) 左→右为主 | 本仓库规范；Vensim 视图约定 |
 | 出版输出 | PNG ≥ 300 dpi（含 4K 预设），可同时导出 SVG/PDF 矢量；清单记录 `labels`、`limits`、`palette`、`effective_font_points` | 期刊图件指南（矢量 + 300–600 dpi 位图） |
 
 ## 绘图类型（`--plot-style`）
@@ -57,7 +57,7 @@
 | `auto`（默认） | 情景数不超过 `max_lines` 时画折线；超过且为蒙特卡洛抽样时自动画分位带 |
 | `lines` | 每个情景一条折线 |
 | `band` | 5–95% / 25–75% 分位带 + 中位线（要求同一时间网格） |
-| `phase` | 相位图：`--x-var X` 为横轴，`--var` 为纵轴，每个情景一条相轨迹；两轴等比例，标起点与方向箭头；`--x-var` 不能同时出现在 `--var` 里 |
+| `phase` | 相位图：`--x-var X` 为横轴，`--var` 为纵轴，每个情景一条相轨迹；同量纲两轴等比例，异量纲自适应并在图内标注量纲提示；标起点与方向箭头；`--x-var` 不能同时出现在 `--var` 里 |
 | `grid` | 小多图：每个变量一个子图（最多 2 列、最多 6 个变量），共用横轴与底部图例，奇数个变量时末图横跨两列，`--panel-labels` 加面板编号；多变量时输出一张图，清单的 `figures[0].variables` 列出全部变量 |
 
 `graph`、`compare`、`plot-data`、`simulate --plot`、`experiment --plot` 都支持 `--size`、`--style`、`--dpi`、`--formats`、`--plot-config`、`--xlabel`、`--ylabel`、`--xlim`、`--ylim`、`--palette`、`--title`（`plot-data` 另有 `--title`）；`graph`、`compare`、`plot-data`、`experiment` 还支持 `--plot-style`（含 `phase`/`grid`）、`--x-var` 与 `--panel-labels`。
@@ -124,4 +124,4 @@ Python 画的图只是近似 Vensim 的样子。论文要求“Vensim 仿真结�
 
 未在原生 Vensim 中逐版本验证（本仓库的测试环境没有 Vensim）：命令 `SPECIAL>LOADMODEL`、`SPECIAL>CLEARRUNS`、`SIMULATE>READCIN`、`SIMULATE>RUNNAME`、`MENU>RUN|O`、`SPECIAL>READCUSTOM` 和 `.vgd` 的 `:GRAPH`/`:TITLE`/`:X-AXIS`/`:SCALE`/`:VAR`/`:DATASET`/`:UNITS` 写法逐条取自 Vensim 帮助文档（Supported Commands、Command Use Summary、Graph Tool Keywords、File Format），首次使用请在自己的 Vensim 版本里跑一遍，并核对每次运行之前上一情景的参数变更已经清除。
 
-> 相位图等比例提示：`--plot-style phase` 默认两轴严格等比例（商品图/审稿惯例）。两轴量纲不同时（例如 `件` 对 `件/Month`，或数值范围相差几十倍），固定 4K 画布下会把较窄轴的范围扩展铺满，坐标轴可能显得很宽（如 `-60..125`）。此时可：不传 `--size` 让画布按数据长宽比收紧，或显式给 `--xlim/--ylim` 贴近数据范围；确需两轴非等比例时请用折线图（`--plot-style lines`）或自行组合 `plot-data --plot-style lines` 与自定义 `--ylabel/--xlabel`。
+> 相位图量纲提示（2.9 之后）：`--plot-style phase` 仅在两轴量纲相同（或直接调用 `phase_figure(..., equal_aspect=True)`）时强制 `aspect=1`；量纲不同（例如 `件` 对 `件/Month`）或未标注时自动改用自适应坐标铺满画布，并在图内右上角标注 `Units differ (x: …, y: …); axes not equal-scaled`，清单记 `phase_aspect="auto"`、`phase_units` 与 `phase_note`。这样固定 4K 画布下不再出现一根斜线加一片空白。若确需强制等比例，可把 `variable_units` 元数据改成相同单位后重出，或直接调用 `phase_figure(..., equal_aspect=True)`。

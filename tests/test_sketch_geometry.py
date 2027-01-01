@@ -329,3 +329,78 @@ def test_arcs_meeting_at_a_shared_interior_point_count_as_crossing():
     assert paths_cross(first, second)
     # 首尾端点相接（两条箭头指向同一变量）不算交叉
     assert not paths_cross([(0, 0), (50, 50)], [(100, 0), (50, 50)])
+
+
+def test_arc_polyline_roundtrip_and_legacy_detection(tmp_path):
+    """默认输出 shape=3 圆弧采样折线（Vensim 11 默认渲染器不炸线），解析归一化回圆弧。"""
+    from vensim_autolayout import update_arrow_line
+
+    source, output = tmp_path / "source.mdl", tmp_path / "out.mdl"
+    line = (
+        "10,1,A,100,100,35,14,0,3,0,0,0,0,0,0\n"
+        "10,2,B,400,100,35,14,0,3,0,0,0,0,0,0\n"
+        "1,3,1,2,1,0,43,0,1,64,0,0-0-0,,1|(250,50)|\n"
+    )
+    source.write_text(sketch([], []) .replace("V300\n*View\n", "V300\n*View\n") + line)
+    # 先确认旧式单点圆弧会被 audit 的 legacy_arc_arrows 标出
+    legacy = load_mdl(source)[1][0]
+    assert legacy.arrows[0].source_shape == 1
+    assert measure_view(legacy)["legacy_arc_arrows"] == [3]
+    # 用默认 polyline 编码改写：shape=3、4~16 个中间点，全部落在两端文字框之外
+    view = legacy
+    rewritten = update_arrow_line(
+        line.splitlines(True)[2], (250, 50), {"style": "monochrome"}, view.objects[1], view.objects[2]
+    )
+    fields, tail = __import__("vensim_autolayout").split_arrow_record(rewritten.strip())
+    assert fields[4] == "3"
+    assert 4 <= int(fields[-1]) <= 16
+    pts = __import__("vensim_autolayout").parse_points(tail)
+    assert len(pts) == int(fields[-1])
+    from sketch_geometry import box, inside
+
+    assert all(not inside(point, box(view.objects[1])) for point in pts)
+    assert all(not inside(point, box(view.objects[2])) for point in pts)
+    # 写成文件再读回：自动归一化成单控制点圆弧，不再触发 Vensim 11 风险提示
+    text = sketch(
+        [node(1, "A", 100, 100), node(2, "B", 400, 100)], [rewritten.strip()]
+    )
+    output.write_text(text)
+    parsed = load_mdl(output)[1][0]
+    assert parsed.arrows[0].shape == 1 and len(parsed.arrows[0].points) == 1
+    assert parsed.arrows[0].source_shape == 3
+    assert measure_view(parsed)["legacy_arc_arrows"] == []
+    # 显式 --arrow-encoding arc 保留旧式单点圆弧写法
+    arc_line = update_arrow_line(
+        line.splitlines(True)[2],
+        (250, 50),
+        {"style": "monochrome", "arrow_encoding": "arc"},
+        view.objects[1],
+        view.objects[2],
+    )
+    assert __import__("vensim_autolayout").split_arrow_record(arc_line.strip())[0][4] == "1"
+
+
+def test_layout_default_polyline_and_arrow_encoding_config(tmp_path):
+    from vensim_autolayout import validate_config
+
+    source = tmp_path / "source.mdl"
+    source.write_text(
+        sketch([node(1, "A", 100, 100), node(2, "B", 400, 100)], [arrow(3, 1, 2, shape=1)])
+    )
+    target = tmp_path / "poly.mdl"
+    command_layout(source, target, mode="preserve")
+    raw = target.read_text().splitlines()
+    record = next(line.split(",") for line in raw if line.startswith("1,"))
+    assert record[4] == "3"
+    assert measure_view(load_mdl(target)[1][0])["legacy_arc_arrows"] == []
+
+    target2 = tmp_path / "arc.mdl"
+    config = tmp_path / "layout.json"
+    config.write_text(json.dumps({"layout_mode": "preserve", "arrow_encoding": "arc"}))
+    command_layout(source, target2, config)
+    record2 = next(
+        line.split(",") for line in target2.read_text().splitlines() if line.startswith("1,")
+    )
+    assert record2[4] == "1"
+    with pytest.raises(ValueError, match="arrow_encoding"):
+        validate_config({"arrow_encoding": "svg"})

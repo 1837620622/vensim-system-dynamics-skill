@@ -61,7 +61,13 @@ def _vgd_text(value: str, what: str) -> str:
 
 
 def build_files(
-    model: Path, spec: dict, variables: list[str], title_prefix: str = "", base_dir=None
+    model: Path,
+    spec: dict,
+    variables: list[str],
+    title_prefix: str = "",
+    base_dir=None,
+    vensim11: bool = False,
+    headless: bool = False,
 ):
     from experiments import experiment_runs
 
@@ -139,6 +145,11 @@ def build_files(
         # Windows 上模型和输出目录不在同一个盘符时无法写相对路径，退回绝对路径
         model_ref = str(model.resolve())
     cmd = [f"SPECIAL>LOADMODEL|{_safe(model_ref, '模型路径')}", "SPECIAL>CLEARRUNS"]
+    # Vensim 11（官方 Command Scripts 文档）：SPECIAL>CONTINUEONERROR|2 让脚本在
+    # 失败命令处停下并以非零退出码退出（命令行启动的脚本默认也是 2）。旧版
+    # Vensim 9/10 脚本保持原样，不带这一行。
+    if vensim11 or headless:
+        cmd.append("SPECIAL>CONTINUEONERROR|2")
     for cin, run_name in zip(cins, run_names, strict=True):
         if cin is not None:
             cmd.append(f"SIMULATE>READCIN|{cin}")
@@ -147,7 +158,31 @@ def build_files(
     cmd += ["SPECIAL>READCUSTOM|graphs.vgd"]
     files["run_all.cmd"] = "\n".join(cmd) + "\n"
     mapping = "\n".join(f"  {run}: {label}" for run, label in zip(run_names, labels, strict=True))
-    files["README.txt"] = README.format(model=model_ref, mapping=mapping, count=len(variables))
+    v11_note = (
+        "Vensim 11 说明：run_all.cmd 已带 SPECIAL>CONTINUEONERROR|2（命令失败即停止并以非零退出码退出）；"
+        "脚本会等待 SPECIAL>LOADMODEL 等长命令完成后再执行下一行。"
+        if vensim11 or headless
+        else ""
+    )
+    headless_note = (
+        "无界面批处理（Vensim 11 DSS）：用命令行 `vensim -headless run_all.cmd` 启动；"
+        "-headless 隐含 -log，所有需要用户确认的提示自动取取消答案，失败时返回非零退出码。"
+        if headless
+        else ""
+    )
+    files["README.txt"] = README.format(
+        model=model_ref, mapping=mapping, count=len(variables), v11_note=v11_note, headless_note=headless_note
+    )
+    if headless:
+        # 仅生成给批处理调用的说明文件，不猜测本机可执行文件名（venPLE64.exe / Vensim.exe 因版本而异）。
+        files["run_headless.txt"] = (
+            "Vensim 11 DSS 无界面运行：\n"
+            "  1. 打开命令行，进入本目录；\n"
+            "  2. \"<Vensim 可执行文件>\" -headless run_all.cmd ; echo %ERRORLEVEL%\n"
+            "     -headless 隐含 -log；任何提示自动取取消答案；脚本失败时退出码非零（CONTINUEONERROR|2）。\n"
+            "  3. 运行名相同的 current.vdfx 输出到模型所在目录，结果图先写入 graphs.vgd 再在界面/导出中查看。\n"
+            "官方文档：Vensim 11 Command Scripts；本功能属于 DSS 许可范围。\n"
+        )
     return files
 
 
@@ -178,17 +213,28 @@ README = """在 Vensim DSS 中出原生结果图
   也不支持命令脚本，只能在界面上手工修改常量后仿真。
 - 文件默认用 UTF-8 编码；旧版 Vensim 在中文 Windows 上读不出中文变量名时，用
   --encoding gbk 重新生成。
-"""
+{v11_note}{headless_note}"""
 
 
-def command_vensim_script(model, spec_path, variables, output_dir, encoding="utf-8", title=""):
+def command_vensim_script(
+    model,
+    spec_path,
+    variables,
+    output_dir,
+    encoding="utf-8",
+    title="",
+    vensim11=False,
+    headless=False,
+):
     output_dir = Path(output_dir)
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8-sig"))
     if not variables:
         variables = spec.get("variables", [])
     if not variables:
         raise ValueError("请用 --var 或在实验 JSON 的 variables 中列出要出图的变量")
-    files = build_files(Path(model), spec, list(variables), title, output_dir)
+    files = build_files(
+        Path(model), spec, list(variables), title, output_dir, vensim11=vensim11, headless=headless
+    )
     targets = [output_dir / name for name in files]
     for path in targets:
         if path.exists():
@@ -225,9 +271,26 @@ def main(argv=None):
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--encoding", choices=["utf-8", "utf-8-sig", "gbk"], default="utf-8")
     parser.add_argument("--title-prefix", default="", help="自定义图标题前缀")
+    parser.add_argument(
+        "--vensim-11",
+        action="store_true",
+        help="按 Vensim 11 脚本语义写入 SPECIAL>CONTINUEONERROR|2（失败停止并返回非零退出码）",
+    )
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        help="附带 Vensim 11 DSS 无界面批处理说明（vensim -headless run_all.cmd；隐含 --vensim-11）",
+    )
     args = parser.parse_args(argv)
     return command_vensim_script(
-        args.model, args.spec, args.var, args.output_dir, args.encoding, args.title_prefix
+        args.model,
+        args.spec,
+        args.var,
+        args.output_dir,
+        args.encoding,
+        args.title_prefix,
+        vensim11=args.vensim_11 or args.headless,
+        headless=args.headless,
     )
 
 

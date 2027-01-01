@@ -33,8 +33,10 @@ from mdl_document import (
 )
 from sketch_geometry import (  # noqa: F401
     CHECK_CLEARANCE,
+    arc_polyline_points,
     arrow_path,
     measure_view,
+    polyline_arc_control,
     quality_key,
     quality_pass,
     shown,
@@ -164,6 +166,9 @@ class Arrow:
     thick: int  # field[7] thick：物理管道(>20) vs 信息箭头(<=20)
     fields: list[str]
     points: list[tuple[float, float]]
+    # 文件里原始的 shape 字段（0/1 单点圆弧、3 多点折线...）；解析时会把本技能
+    # 写出的 shape=3 圆弧采样折线归一化成 shape=1 单控制点圆弧方便几何计算。
+    source_shape: int = 0
 
     @property
     def is_physical_flow(self) -> bool:
@@ -312,6 +317,7 @@ def parse_views(
                     raise ValueError(f"视图 {name}: 箭头 {record_id} 字段不足")
                 if len(parse_points(point_tail)) < _safe_int(fields[-1]):
                     raise ValueError(f"视图 {name}: 箭头 {record_id} 控制点数量不符")
+                shape = _safe_int(fields[4])
                 arrows.append(
                     Arrow(
                         view_index=view_index,
@@ -319,10 +325,11 @@ def parse_views(
                         obj_id=_safe_int(fields[1]),
                         from_id=_safe_int(fields[2]),
                         to_id=_safe_int(fields[3]),
-                        shape=_safe_int(fields[4]),
+                        shape=shape,
                         thick=_safe_int(fields[7]) if len(fields) > 7 else 0,
                         fields=fields,
                         points=parse_points(point_tail)[: _safe_int(fields[-1])],
+                        source_shape=shape,
                     )
                 )
             elif kind in OBJECT_TYPES:
@@ -349,6 +356,23 @@ def parse_views(
                     ),
                 )
                 continuation = bool(_safe_int(fields[8]) & (4 | 8)) or kind in T_OTHER
+        # Vensim 11 兼容写法：本技能把圆弧箭头写成 shape=3 多点折线；解析时若
+        # 中间点共圆且单调，则还原为等价单控制点圆弧。用户手绘折线保持原样。
+        for index, arrow in enumerate(arrows):
+            if (
+                arrow.source_shape != 3
+                or arrow.is_physical_flow
+                or len(arrow.points) < 4
+                or arrow.from_id not in objects
+                or arrow.to_id not in objects
+            ):
+                continue
+            source, target = objects[arrow.from_id], objects[arrow.to_id]
+            control = polyline_arc_control(
+                (source.x, source.y), arrow.points, (target.x, target.y)
+            )
+            if control is not None:
+                arrows[index] = dataclasses.replace(arrow, shape=1, points=[control])
         views.append(
             View(view_index, name, marker, end, objects, arrows, frozenset(time_dependents))
         )
@@ -536,8 +560,17 @@ def update_arrow_line(
     line: str,
     point: tuple[float, float],
     config: dict | None = None,
+    source: Obj | None = None,
+    target: Obj | None = None,
 ) -> str:
-    """只改圆弧几何与明确选择的颜色；极性、延迟、字体和隐藏级别原样保留。"""
+    """只改弧线几何与明确选择的颜色；极性、延迟、字体和隐藏级别原样保留。
+
+    arrow_encoding="polyline"（默认，兼容 Vensim 11.1.0 默认草图渲染器）时，
+    把单控制点圆弧采样成 shape=3 多点折线（最多 16 个中间点）；这样文件在
+    Vensim 11 默认与 Compatible graphics 渲染器、以及沿用 V300 规范的旧版
+    Vensim 下都按同一路径绘制。arrow_encoding="arc" 保留传统 shape=1 单控制点
+    圆弧；未提供两端对象时也退回传统写法（直接调用本函数的单元测试场景）。
+    """
     ending = _line_ending(line)
     body = _line_body(line)
     try:
@@ -548,21 +581,33 @@ def update_arrow_line(
         # 极旧版本记录字段不足时不猜测其余字段，避免破坏未知格式。
         return line
     # 官方字段：shape,hid,pol,thick,hasf,dtype,res,color,font,np。
-    fields[4] = "1"  # 普通 Arrow + 控制点 = 原生圆弧
     preset = (config or {}).get("style", "preserve")
     arrow_color = "0-0-255" if preset == "native-blue" else "0-0-0"
     if preset != "preserve":
         fields[8] = str(_safe_int(fields[8]) | 1)  # 官方 hasf 第一位启用箭头自定义颜色。
         fields[11] = str(arrow_color)
-    # 末字段为 np（控制点个数），普通 Arrow 圆弧 = 1 个中间点
+    # 末字段为 np（中间点个数）。默认把圆弧写成 shape=3 折线，兼容 Vensim 11。
     old_count = _safe_int(fields[-1])
     suffix_offset = 0
     for match in list(_POINT_RE.finditer(tail))[:old_count]:
         suffix_offset = match.end()
         if tail[suffix_offset : suffix_offset + 1] == "|":
             suffix_offset += 1
-    fields[-1] = "1"
-    return ",".join(fields) + "|" + format_points([point]) + tail[suffix_offset:] + ending
+    sampled = None
+    encoding = (config or {}).get("arrow_encoding", "polyline")
+    if encoding == "polyline" and source is not None and target is not None:
+        sampled = arc_polyline_points(
+            (source.x, source.y), point, (target.x, target.y), source, target
+        )
+    if sampled:
+        fields[4] = "3"  # 官方 shape：3 = Polyline Arrow
+        fields[-1] = str(len(sampled))
+        geometry = format_points(sampled)
+    else:
+        fields[4] = "1"  # 普通 Arrow + 控制点 = 原生圆弧
+        fields[-1] = "1"
+        geometry = format_points([point])
+    return ",".join(fields) + "|" + geometry + tail[suffix_offset:] + ending
 
 
 # ---------------------------------------------------------------------------
@@ -729,6 +774,12 @@ def command_audit(path: Path) -> int:
             print(
                 f"  WARNING 未完整覆盖的箭头类型: {metrics['unsupported_arrows']}，保留原记录并在 Vensim 核对"
             )
+        if metrics.get("legacy_arc_arrows"):
+            print(
+                f"  WARNING Vensim 11 渲染风险: 箭头 {metrics['legacy_arc_arrows']} 使用 shape=1 单控制点圆弧，"
+                "Vensim 11.1.0 默认草图渲染器会画成飞线；运行 layout 改写为 shape=3 折线"
+                "（默认 arrow_encoding=polyline），或在 View 菜单开启 Compatible graphics"
+            )
         for item in metrics["duplicate_defined"]:
             print(f"  ERROR 同一 View 重复 Defined: {item['variable']}，对象 {item['ids']}")
     for line in view_advice(views):
@@ -756,6 +807,7 @@ CONFIG_KEYS = {
     "lock_node_names",
     "lock_object_ids",
     "node_positions",
+    "arrow_encoding",
     "move_stocks",
     "move_shadows",
     "split_shadows",
@@ -790,6 +842,7 @@ def validate_config(config):
         "style": ("preserve", {"monochrome", "native-blue", "preserve"}),
         "shadow_visibility": ("preserve", {"preserve", "orphan", "all"}),
         "stock_size": ("normalize", {"normalize", "preserve"}),
+        "arrow_encoding": ("polyline", {"polyline", "arc"}),
     }
     for key, (default, allowed) in choices.items():
         if config.get(key, default) not in allowed:
@@ -895,6 +948,39 @@ def verify_invariants(old_views, new_views, config, allowed):
                 raise ValueError(f"草图对象 {oid} 语义字段改变，已拒绝写入")
 
 
+def convert_legacy_arcs(lines: list[str], views: list[View], config: dict) -> dict[int, int]:
+    """把旧式 shape=1 单控制点圆弧改写为当前 arrow_encoding 指定的写法。
+
+    保持原控制点、极性、颜色与隐藏层级，只换几何字段；共线直线保持单点不动。
+    """
+    counts: dict[int, int] = {}
+    for view in views:
+        for arrow in view.arrows:
+            if (
+                arrow.is_physical_flow
+                or arrow.shape != 1
+                or len(arrow.points) != 1
+                or arrow.source_shape != 1
+            ):
+                continue
+            source = view.objects.get(arrow.from_id)
+            target = view.objects.get(arrow.to_id)
+            if source is None or target is None:
+                continue
+            dx, dy = target.x - source.x, target.y - source.y
+            px, py = arrow.points[0]
+            deviation = abs(dx * (source.y - py) - dy * (source.x - px)) / max(
+                1e-9, math.hypot(dx, dy)
+            )
+            if deviation <= 1.0:
+                continue
+            lines[arrow.line_index] = update_arrow_line(
+                lines[arrow.line_index], arrow.points[0], config, source, target
+            )
+            counts[view.index] = counts.get(view.index, 0) + 1
+    return counts
+
+
 def command_layout(
     path: Path,
     output: Path,
@@ -904,6 +990,7 @@ def command_layout(
     style=None,
     preview=None,
     split_shadows=None,
+    arrow_encoding=None,
 ) -> int:
     from sketch_layout import optimize_view
 
@@ -915,6 +1002,8 @@ def command_layout(
         config["layout_mode"] = mode
     if style:
         config["style"] = style
+    if arrow_encoding:
+        config["arrow_encoding"] = arrow_encoding
     if split_shadows is not None:
         config["split_shadows"] = bool(split_shadows)
     validate_config(config)
@@ -955,6 +1044,9 @@ def command_layout(
     }
     allowed = {"cloud": set(), "stock": set(), "shadows": {}, "repoint": {}}
     insertions = []
+    chosen_indices = {view.index for view in selected}
+    stock_names_holder = parse_stock_names(document.semantic_text)
+    time_names_holder = time_dependent_names(document.semantic_text)
     policy = config.get("shadow_visibility", "preserve")
     clearance = float(config.get("clearance", CHECK_CLEARANCE))
     limit = config.get("max_allowed_crossings", 0)
@@ -1062,6 +1154,16 @@ def command_layout(
         item["view"] = view.name
         item["view_index"] = view.index
         report["views"].append(item)
+    # 统一输出编码：即使选择了原图/微调方案，也把旧式 shape=1 单控制点圆弧改成
+    # shape=3 折线（默认 polyline），保证产物在 Vensim 11.1.0 默认渲染器下不炸线。
+    if config.get("arrow_encoding", "polyline") == "polyline":
+        converted = convert_legacy_arcs(
+            lines,
+            [v for v in parse_views(lines, stock_names_holder, time_names_holder) if v.index in chosen_indices],
+            config,
+        )
+        for item in report["views"]:
+            item["legacy_arcs_converted"] = converted.get(item["view_index"], 0)
     hidden_by_view = {view.index: apply_shadow_visibility(lines, view, policy) for view in selected}
     # 新影子行最后插入，按位置倒序，保证其余行号在插入前一直有效。
     for position, text in sorted(insertions, key=lambda row: row[0], reverse=True):
@@ -1162,6 +1264,12 @@ def build_parser() -> argparse.ArgumentParser:
         "natural 强制整体重建；refine 只做局部避让；preserve 只改圆弧",
     )
     p_layout.add_argument("--style", choices=["monochrome", "native-blue", "preserve"])
+    p_layout.add_argument(
+        "--arrow-encoding",
+        choices=["polyline", "arc"],
+        help="信息线弧度写法：polyline（默认，shape=3 折线，兼容 Vensim 11 默认草图渲染器）"
+        "或 arc（传统 shape=1 单控制点圆弧，Vensim 10/11 Compatible graphics 可用）",
+    )
     p_layout.add_argument("--preview", type=Path)
     p_layout.add_argument(
         "--split-shadows",
@@ -1230,6 +1338,7 @@ def main() -> int:
             style=args.style,
             preview=args.preview,
             split_shadows=args.split_shadows,
+            arrow_encoding=args.arrow_encoding,
         )
     parser.error("Unknown command")
     return 2

@@ -828,6 +828,30 @@ def band_figure(
     return figure
 
 
+def _variable_units(results, variable):
+    """收集各情景元数据里某变量的单位（去空白）；空字符串表示未标注。"""
+    found = set()
+    for _, result in results:
+        value = getattr(result, "metadata", {}).get("variable_units", {}).get(variable)
+        found.add(str(value).strip() if value not in (None, "") else "")
+    return found
+
+
+def _phase_units_relation(results, x_variable, variable):
+    x_units = _variable_units(results, x_variable)
+    y_units = _variable_units(results, variable)
+    if len(x_units) == 1 and len(y_units) == 1:
+        x_unit, y_unit = next(iter(x_units)), next(iter(y_units))
+        if x_unit and x_unit == y_unit:
+            return True, x_unit, y_unit, ""
+        if x_unit or y_unit:
+            note = f"Units differ (x: {x_unit or '?'}, y: {y_unit or '?'}); axes not equal-scaled"
+        else:
+            note = "Units unknown; axes not equal-scaled"
+        return False, x_unit, y_unit, note
+    return False, "", "", "Units differ across scenarios; axes not equal-scaled"
+
+
 def phase_figure(
     results,
     variable,
@@ -838,8 +862,14 @@ def phase_figure(
     ylabel=None,
     xlim=None,
     ylim=None,
+    equal_aspect=None,
 ):
-    """相位图（x–y 图）：两轴等比例，标出起点（空心圆）与少量方向箭头。"""
+    """相位图（x–y 图）：标出起点（空心圆）与少量方向箭头。
+
+    只有两轴量纲相同（或调用方显式 equal_aspect=True）时才强制等比例坐标；
+    量纲不同或未标注时用自适应坐标填满画布，并在图内标注量纲提示，避免
+    件 vs 件/Month 这类数据被压成一条斜线和一片空白。
+    """
     import matplotlib.pyplot as plt
 
     config = config or load_plot_config()
@@ -848,7 +878,12 @@ def phase_figure(
         raise ValueError("曲线数超过 max_lines，请分组出图或改用 --plot-style band")
     colors, styles = config["colors"], config["line_styles"]
     figure_width, figure_height = config["width_inches"], config["height_inches"]
-    if not config.get("_fixed_canvas"):
+    auto_equal, x_unit, y_unit, phase_note = _phase_units_relation(
+        results, x_variable, variable
+    )
+    if equal_aspect is None:
+        equal_aspect = auto_equal
+    if not config.get("_fixed_canvas") and equal_aspect:
         raw_x = [v for _, result in results for v in result.series[x_variable]]
         raw_y = [v for _, result in results for v in result.series[variable]]
         x_span = max(raw_x) - min(raw_x)
@@ -921,8 +956,28 @@ def phase_figure(
     _, mode = _place_legend(figure, axis, count, config, curves)
     if mode == "outside_right":
         _fit_outside_legend(figure, axis)
-    _equalize_phase_axis(axis, figure, x_fixed=xlim is not None, y_fixed=ylim is not None)
-    axis.set_aspect("equal", adjustable="box")
+    if equal_aspect:
+        _equalize_phase_axis(axis, figure, x_fixed=xlim is not None, y_fixed=ylim is not None)
+        axis.set_aspect("equal", adjustable="box")
+        axis._phase_aspect_mode = "equal"
+    else:
+        axis.set_aspect("auto")
+        axis._phase_aspect_mode = "auto"
+        note = phase_note or f"Units differ (x: {x_unit or '?'}, y: {y_unit or '?'}); axes not equal-scaled"
+        axis._phase_note = note
+        axis.text(
+            0.992,
+            0.985,
+            note,
+            transform=axis.transAxes,
+            ha="right",
+            va="top",
+            fontsize=max(7.0, 7.2 * config.get("_scale", 1.0)),
+            color="#555555",
+            zorder=7,
+            bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.72, "pad": 1.5},
+        )
+    axis._phase_units = (x_unit, y_unit)
     return figure
 
 
@@ -1184,6 +1239,19 @@ def export_figures(
     }
     if style == "phase":
         report["x_variable"] = x_variable
+        equal_phase, x_unit, y_unit, phase_note = _phase_units_relation(
+            results, x_variable, variables[0]
+        )
+        report["phase_aspect"] = "equal" if equal_phase else "auto"
+        report["phase_units"] = {"x": x_unit, "y": y_unit}
+        report["phase_note"] = (
+            ""
+            if equal_phase
+            else (
+                phase_note
+                or f"Units differ (x: {x_unit or '?'}, y: {y_unit or '?'}); axes not equal-scaled"
+            )
+        )
     units_text = "".join(
         str(getattr(result, "metadata", {}).get("variable_units", {}).get(name, ""))
         for _, result in results
@@ -1193,7 +1261,8 @@ def export_figures(
         ylabel if ylabel is not None else _ylabel(results, name) for name in variables
     )
     corpus = (
-        "".join(variables)
+        report.get("phase_note", "")
+        + "".join(variables)
         + "".join(label for label, _ in results)
         + title
         + resolved_xlabel

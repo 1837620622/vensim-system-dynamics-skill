@@ -10,5 +10,6 @@
   "max_shadow_splits": 6,
   "shadow_visibility": "orphan",
   "seed": 1,
-  "max_allowed_crossings": 0
+  "max_allowed_crossings": 0,
+  "arrow_encoding": "polyline"
 }

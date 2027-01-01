@@ -11,7 +11,7 @@
 | 源与汇 | 云图标，记录写成 `12,id,48,...,10,8,...` | 写成 0 的源汇在 Vensim 中不显示云 |
 | 辅助变量、常量 | 只有文字，不加圆圈或其他框；名字按记录宽度折行，碰撞检查按折行后的实际高度算 | Vensim Conventions；Sterman（*Fine-Tuning*，Part II）：变量周围不加圆圈、六边形等符号 |
 | 影子变量 | 灰色 `<名称>`，只引出连线 | Vensim Defined & Shadow Variables |
-| 信息线 | 普通箭头加一个控制点，画成圆弧 | 官方示例 99% 的单控制点箭头是圆弧 |
+| 信息线 | 几何上按三点圆弧（单控制点）计算；写进 `.mdl` 默认用官方 `shape=3` Polyline Arrow（沿裁剪后的可见圆弧取 4–16 个中间点），兼容 Vensim 11.1.0 默认草图渲染器 | 官方 Sketch Object Detail：`shape=3` 为 Polyline Arrow，`nc` 最多 16 个中间点；Vensim 11.1.0 实测见 VENSIM_EDITIONS.md |
 | 隐藏对象 | 隐藏层级不为 0 的变量不画，进出它的箭头也不画、不参与检查 | Vensim Hide/unhide：隐藏变量时连同进出箭头一起隐藏 |
 
 ## 间距与弧度
@@ -25,7 +25,7 @@
 | 箭头可见长度 | 生成时不少于 38px；检查时低于 20px 判为不合格 | 官方示例最短的 5% 约 12px，教材约 30px |
 | 连线与文字净距 | 生成时 6px；检查时 3px | 官方示例约 10% 的连线离其他文字不到 5px |
 
-`preview` 导出的 SVG 把单控制点圆弧写成真正的圆弧命令，圆心和半径与 Vensim 的三点圆相同，线端为圆头；排版和碰撞检查内部仍用 0.5px 容差的折线近似。`preview --output 图.png [--size 1080p|2k|4k|宽x高] [--view 视图名|all]` 用 matplotlib 按同一套草图几何渲染结构图 PNG（方框存量、双线管道与阀门、云、弧线箭头与极性、R/B 环标、`<Time>` 预留区）：
+`preview` 导出的 SVG 把单控制点圆弧写成真正的圆弧命令，圆心和半径与 Vensim 的三点圆相同，线端为圆头；排版和碰撞检查内部仍用 0.5px 容差的折线近似。解析 `.mdl` 时会把本技能写出的 `shape=3` 共圆折线归一化回等价单控制点圆弧（`source_shape=3`），用户手绘的折线、垂直箭头保持原样。`preview --output 图.png [--size 1080p|2k|4k|宽x高] [--view 视图名|all]` 用 matplotlib 按同一套草图几何渲染结构图 PNG（方框存量、双线管道与阀门、云、弧线箭头与极性、R/B 环标、`<Time>` 预留区）：
 
 - `--view 视图名` 按 Vensim 视图分别导出；`--view all` 导出「全部视图一览」（各视图纵向排列并标出视图名，默认画布按内容收紧；指定 `--size` 时严格按像素尺寸）。
 - 影子变量写 `<名称>`，尖括号内侧不加空格（`wrap_label` 对尖括号、括号、标点不插入空格）。
@@ -91,11 +91,13 @@ Vensim 官方说明：视图像书的各页，每个视图讲模型的一部分�
 | `shadow_visibility` | `preserve`（默认，影子变量一律显示，符合 SKILL.md 与 NOTATION.md 的默认规则）、`orphan`（只隐藏没有连线的重复影子，旧默认，仅显式指定时使用）、`all`（显式强隐藏，只用于逐步展开演示） |
 | `seed` | 退火随机种子，同一输入同一种子结果相同 |
 | `max_allowed_crossings` | 允许保留的交叉数，默认 0 |
+| `arrow_encoding` | 弧度写法：`polyline`（默认，`shape=3` 圆弧采样折线，兼容 Vensim 11 默认草图渲染器）或 `arc`（传统 `shape=1` 单控制点圆弧；Vensim 9/10 与 11 的 Compatible graphics 可用）。命令行 `layout --arrow-encoding` 同义 |
 
 未知的键会直接报错。
 
 ## 交付前检查
 
 1. `visual --strict` 通过：无交叉、无压字、无文字重叠、无过短箭头、`<Time>` 预留区空着、云图标能显示。
-2. 用 Vensim 打开输出文件，逐个视图查看，运行 Check Model 和 Units Check。
-3. 结构图从 Vensim 导出。`preview` 生成的 SVG/HTML/PNG 用的是估算字宽，只用来定位问题和交付前的结构示意，不能替代 Vensim 原生导出的结构图。
+2. `audit` 不再出现 `Vensim 11 渲染风险` 警告（`legacy_arc_arrows` 为空）。旧模型里 `shape=1` 的非共线单控制点圆弧在 Vensim 11.1.0 默认草图渲染器下会被画成横穿画布的长直线；`layout`（默认 `arrow_encoding=polyline`）会把这些箭头改写为 `shape=3` 折线。若必须保留 `shape=1`（`--arrow-encoding arc`），在 Vensim 11 中用 View → Compatible graphics 或 `venple.ini` 的 `[vensim] Renderer=1` 查看。
+3. 用 Vensim 打开输出文件，逐个视图查看，运行 Check Model 和 Units Check。
+4. 结构图从 Vensim 导出。`preview` 生成的 SVG/HTML/PNG 用的是估算字宽，只用来定位问题和交付前的结构示意，不能替代 Vensim 原生导出的结构图。

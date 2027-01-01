@@ -95,6 +95,34 @@ WINE_OBSERVED = {
         "focus 时 ShowWindow(SW_RESTORE) 会把最大化窗口缩回 800×600；quit 的 Alt+F4 在 Wine 下不可靠。"
     ),
     "verified_scope": "以上在 Wine 11.23 + Xvfb 下真实 Vensim PLE 11.1.0 上验证；真实 Windows 桌面环境尚未验证。",
+    "sketch_renderer": {
+        "finding": (
+            "Vensim 11.1.0 默认草图渲染器（Windows 草图绘制重写）在 Wine 11.23 下把 shape=1 "
+            "单控制点圆弧箭头续画成横穿画布的长直线（官方 reference_models 的 teacup.mdl、"
+            "health_model.mdl 与旧式示例同样复现）；直线箭头、双线管道与 shape=3 多点折线不受影响。"
+            "真实 Windows 桌面是否同样表现未验证。"
+        ),
+        "compatible_graphics": (
+            "View 菜单 → Compatible graphics（会话内切换）可立即恢复正常圆弧；venple.ini [vensim] "
+            "Renderer=1 实测等效（0=默认，1=兼容图形）。"
+        ),
+        "workaround": (
+            "本技能 build/layout 默认把圆弧箭头写成官方 Sketch Object 的 shape=3 Polyline Arrow"
+            "（中间点 4~16 个，沿裁剪后的圆弧取样）：在 Vensim 11.1.0 默认与 Compatible graphics "
+            "渲染器下均正常显示（已实测），且沿用 V300 规范的 Vensim 9/10 按官方文档同样支持该写法"
+            "（本环境没有 9/10 可执行文件，未实跑）。"
+        ),
+        "zoom_and_dpi": (
+            "草图头 $ 行的 ppix,ppiy 写 96（当前环境 DPI）；写 72 的官方 teacup.mdl 在 11.1.0 里"
+            "默认打开为 Zoom Level 6%。zoom 写 5 表示 fit to screen（实测 inventory 填满窗口，394%）。"
+        ),
+        "wine_ui_font": (
+            "Wine 下 Vensim 的 wx 界面控件字体（MS Shell Dlg/Tahoma）缺中文字形，Select View、"
+            "标题栏等显示为方块；注册表 HKCU\\Software\\Wine\\Fonts\\Replacements 把 "
+            "MS Shell Dlg / MS Shell Dlg 2 / Tahoma / Microsoft Sans Serif / Arial / Segoe UI "
+            "映射到 Vensim Sans SC 后中文正常。真实 Windows 不需要此步。"
+        ),
+    },
 }
 
 EDITIONS = ("ple", "ple+", "pro", "dss", "reader", "unknown")
@@ -579,6 +607,14 @@ def read_venple_ini(path=None) -> dict:
         if "=" in line:
             key, _, value = line.partition("=")
             result["sections"].setdefault(section or "", {})[key.strip()] = value.strip()
+    renderer = result["sections"].get("vensim", {}).get("Renderer", "")
+    renderer_value = renderer.split(",")[0].strip()
+    if renderer_value == "1":
+        result["sketch_renderer"] = "compatible"
+    elif renderer_value == "0":
+        result["sketch_renderer"] = "default"
+    elif renderer_value:
+        result["sketch_renderer"] = renderer_value
     return result
 
 

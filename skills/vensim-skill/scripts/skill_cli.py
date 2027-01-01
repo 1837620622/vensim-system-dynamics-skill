@@ -212,6 +212,7 @@ HELP = """Vensim System Dynamics Skill
                                       已有模型给未标号箭头补写推得出的 +/-
   layout m.mdl --output out.mdl [--mode auto|natural|refine|preserve]（默认 auto）
          [--config layout.json] [--style monochrome|native-blue|preserve]
+         [--arrow-encoding polyline|arc]（默认 polyline，兼容 Vensim 11 默认草图渲染器）
          [--split-shadows] [--preview p.html]
   visual m.mdl [--strict]             交叉、穿字、重叠、过短箭头与 <Time> 预留区检查
   preview m.mdl --output p.html|.svg|.png [--size 4k] [--view 名称]
@@ -228,8 +229,9 @@ HELP = """Vensim System Dynamics Skill
   graph m.mdl --var 变量 --output r.png [--size 4k] [--style report]
   compare base.mdl --scenario policy.mdl --var 变量 --output c.png
   plot-data series.csv --output r.png [--plot-style lines|band|phase|grid] [--x-var 变量]
-  vensim-script m.mdl --spec scenarios.json [--var 变量] --output-dir dss
-                                      生成 .cin/.vgd/.cmd，在 Vensim DSS 里出原生结果图
+  vensim-script m.mdl --spec scenarios.json [--var 变量] --output-dir dss [--vensim-11] [--headless]
+                                      生成 .cin/.vgd/.cmd，在 Vensim DSS 里出原生结果图；11.1 可加
+                                      SPECIAL>CONTINUEONERROR|2 与 -headless 批处理说明
   experiment m.mdl --spec experiment.json --output-dir results [--plot figures/runs.png --size 4k]
   convergence m.mdl --var 变量 --output convergence.json
   calibrate m.mdl --spec calibration.json --data observed.csv --output-dir fit

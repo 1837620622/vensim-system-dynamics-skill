@@ -20,3 +20,11 @@
 内置引擎与 PySD 对这 7 个模型的全部标量变量逐点比较（图形函数不能单独导出，由调用它的变量间接检验），按 `max(1, |值|)` 缩放后的最大差值不超过 1e-15（`crosscheck`）。
 
 Vensim 官方示例（Ventana Systems 随软件发布）也用来统计过排版间距，但许可不允许再分发，所以没有收录。
+
+> 版式说明（2027-01-01）：这些文件与上游逐字节一致，**没有为了美化而改动原作者坐标或方程**。
+> `health_model.mdl` 原坐标在 `visual` 下本来就有连线压字（3 视图 collisions 6/3/1、overlaps 1/6/2），
+> `preview` 直接渲染会保留原图这些问题；需要干净结构图时先 `skill_cli.py layout --mode auto` 重排
+> （GP 视图可再指定 `{"view": "GP Supply Model", "layout_mode": "natural"}` 重排），实测 3 视图可全部 `visual --strict` 通过。
+> 这些参考模型来自旧版 Vensim，信息线是 `shape=1` 单控制点圆弧：在 Vensim 11.1.0 默认草图渲染器下
+> （本机 Wine 实测）会把圆弧画成飞线；在 Vensim 11 中查看时请用 View → Compatible graphics，或先跑
+> `layout`（默认改写为 `shape=3` 折线，Vensim 11 默认渲染器与 Compatible graphics 都正常）。

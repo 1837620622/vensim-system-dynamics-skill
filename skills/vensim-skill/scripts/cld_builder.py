@@ -137,7 +137,7 @@ def _view_records(view_name, members, defined, links, loops, font, font_size):
         r"\\\---/// Sketch information - do not modify anything except names",
         "V300  Do not put anything below this section - it will be ignored",
         "*" + view_name,
-        f"$192-192-192,0,{font}|{font_size}||0-0-0|0-0-0|0-0-0|-1--1--1|-1--1--1|96,96,100,0",
+        f"$192-192-192,0,{font}|{font_size}||0-0-0|0-0-0|0-0-0|-1--1--1|-1--1--1|96,96,5,0",
     ]
     ids, positions = {}, {}
     order = list(members)

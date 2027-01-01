@@ -225,7 +225,9 @@ def test_sandbox_smoke_full_python_pipeline(tmp_path, monkeypatch):
     phase_demo = phase_figure(
         results, "库存", "补货", "补货 (件/Month)", config=load_plot_config(theme="report")
     )
-    assert phase_demo.axes[0].get_aspect() == 1.0
+    # 库存(件) vs 补货(件/Month) 量纲不同：自适应坐标并给出量纲提示。
+    assert phase_demo.axes[0].get_aspect() == "auto"
+    assert any("Units differ" in text.get_text() for text in phase_demo.axes[0].texts)
 
     # 6. 结构图 PNG（复杂示例 4K）：像素尺寸、留白，渲染文本没有「< 」「 >」多余空格
     from matplotlib.axes import Axes

@@ -3084,7 +3084,7 @@ def _split_round(view, lines, config, state, finish, groups, axes):
         trial = scene.clone()
         new_id = state["next_id"]
         # 影子显示为 <名称>，框宽要算上两侧尖括号
-        half_width = text_half_width(f"<{source.name}>", font) + 6
+        half_width = text_half_width(f"<{source.name}>", font) + 12
         new_index = trial.add_node(
             new_id,
             half_width + SHADOW_MARGIN,
@@ -3586,10 +3586,37 @@ def natural_view(lines, view, config, exclude=frozenset()):
             lines[obj.line_index] = _set_fields(lines[obj.line_index], updates)
     # ---- 箭头：管道控制点、信息线圆弧、影子改指 ----
     repoint = {item["arrow"]: item["new_shadow_id"] for item in plan.splits}
+
+    def final_object(oid):
+        # 箭头几何要按排版后的最终坐标与尺寸采样，不能用原 view 里的旧坐标。
+        obj = view.objects.get(oid)
+        if obj is None:
+            return None
+        x, y = plan.positions.get(oid, (obj.x, obj.y))
+        w, h = plan.sizes.get(oid, (obj.w, obj.h))
+        return dataclasses.replace(obj, x=x, y=y, w=w, h=h)
+
+    split_sources = {item["arrow"]: item["shadow_object"] for item in plan.splits}
+
+    def split_source_object(arrow):
+        if arrow.obj_id not in split_sources:
+            return None
+        base = split_sources[arrow.obj_id]
+        x, y = plan.positions.get(base.obj_id, (base.x, base.y))
+        w, h = plan.sizes.get(base.obj_id, (base.w, base.h))
+        return dataclasses.replace(base, x=x, y=y, w=w, h=h)
+
     for arrow in view.arrows:
         line = lines[arrow.line_index]
         if arrow.obj_id in plan.controls:
-            line = update_arrow_line(line, plan.controls[arrow.obj_id][0], config)
+            source_obj = split_source_object(arrow) or final_object(arrow.from_id)
+            line = update_arrow_line(
+                line,
+                plan.controls[arrow.obj_id][0],
+                config,
+                source_obj,
+                final_object(arrow.to_id),
+            )
         elif arrow.obj_id in plan.pipes:
             # 重建链的直管道是单个中点；整体保留的折线按原点数平移。
             value = plan.pipes[arrow.obj_id]

@@ -44,9 +44,9 @@
 
 ## 版本兼容（Vensim 9 / 10 / 11）
 
-- **实测范围**：Vensim PLE 11.1.0 x64（Build TK-2026-11-20.561，Wine 11.23 + Xvfb 真实运行）实测通过——安装/版本检测、打开中文模型、Check/Units、仿真、Causes Strip 截图、`vensim-selftest`/`manual`/`capture`、结构图预览；真实 Windows 桌面尚未验证。**Vensim 9/10 本环境没有可执行文件，未真机实跑**；写出的 `.mdl` 只用 Vensim 5 起沿用的 `V300` 规范字段（官方 `Sketch Format` / `Sketch Object Detail` 文档），按文档与 9/10 兼容。
-- **Vensim 11 草图渲染差异**：11.1.0 重写了 Windows 草图绘制，默认渲染器在 Wine 下会把旧式 `shape=1` 单控制点圆弧箭头画成横穿画布的长直线（官方自带 teacup/health 模型同样复现）；直线、管道和 `shape=3` Polyline Arrow 正常。`build`/`layout` 因此默认把信息线圆弧写成等价的 `shape=3` 折线（沿裁剪后圆弧取 4–16 个中间点），在 11.1.0 默认与 Compatible graphics 渲染器下均干净显示；解析时自动还原为圆弧参与检查。旧式写法可用 `layout --arrow-encoding arc` 保留；`audit` 会警告旧文件中的 `shape=1` 非共线圆弧。在 Vensim 11 里打开别人给的旧模型如遇飞线，点 View → Compatible graphics（或 `%APPDATA%\Vensim\venple.ini` 的 `[vensim] Renderer=1`）即可恢复正常。
-- **新版界面/脚本**：新建模型的草图头写 `zoom=5`（fit to screen）与 `ppix,ppiy=96`，打开即铺满窗口；中文标签宽度按字体留足，不再折出孤立尾字。`vensim-script` 增加 `--vensim-11`（写入 `SPECIAL>CONTINUEONERROR|2`，命令失败即停并返回非零退出码）与 `--headless`（附 `Vensim 11 DSS` 的 `vensim -headless run_all.cmd` 批处理说明）。DSS 专属脚本能力（`-headless`、命令脚本）已按官方文档适配并用契约单测覆盖，但本环境只有 PLE，**未在 DSS 真机执行**。Vensim 11 / 11.1 的官方功能变化（Runs Compare、XMILE、Synthesim overrides、AI companion、Kalman `:KFVERSION=2` 等）与 9/10/11 兼容边界见 [VENSIM_EDITIONS.md](skills/vensim-skill/references/VENSIM_EDITIONS.md)。
+- **实测范围**：Vensim PLE 11.1.0 x64（Build TK-2026-11-20.561，Wine 11.23 + Xvfb 真实运行）实测通过——安装/版本检测、打开中文模型、Check/Units、仿真、Causes Strip 截图、`vensim-selftest`/`manual`/`capture`、结构图预览；三个中文示例在默认渲染器（`Renderer=0`）下打开与 Ctrl+S 另存重开线条正常，`vensim-selftest` 11/11 通过；真实 Windows 桌面尚未验证。**Vensim 9/10 本环境没有可执行文件，未真机实跑**；写出的 `.mdl` 只用 Vensim 5 起沿用的 `V300` 规范字段（官方 `Sketch Format` / `Sketch Object Detail` 文档），按文档与 9/10 兼容。
+- **Vensim 11 草图渲染差异**：11.1.0 重写了 Windows 草图绘制，默认渲染器在 Wine 下会把旧式 `shape=1` 单控制点圆弧箭头画成横穿画布的长直线（官方自带 teacup/health 模型同样复现）；直线、管道和 `shape=3` Polyline Arrow 正常。`build`/`layout` 因此把普通单向/短连接画成直线、写官方 `shape=0`，只有反馈回路、双向/平行边、避障和跨区域长连线才画圆弧，写成等价的 `shape=3` 折线（沿裁剪后圆弧取 4–16 个中间点），在 11.1.0 默认与 Compatible graphics 渲染器下均干净显示；解析时自动还原为圆弧参与检查。旧式写法可用 `layout --arrow-encoding arc` 保留；`audit` 会警告旧文件中的 `shape=1` 非共线圆弧。在 Vensim 11 里打开别人给的旧模型如遇飞线，点 View → Compatible graphics（或 `%APPDATA%\Vensim\venple.ini` 的 `[vensim] Renderer=1`）即可恢复正常。
+- **新版界面/脚本**：新建模型的草图头写 `zoom=5`（fit to screen）与 `ppix,ppiy=96`，打开即铺满窗口；中文 5 字及以上标签按估算字宽加宽（4 字以内保持原宽），不再折出孤立尾字。相位图只在两轴量纲相同时强制等比例，量纲不同或未标注时自适应铺满画布并在图内标注量纲提示。`vensim-script` 增加 `--vensim-11`（写入 `SPECIAL>CONTINUEONERROR|2`，命令失败即停并返回非零退出码）与 `--headless`（隐含 `--vensim-11`，附 `Vensim 11 DSS` 的 `vensim -headless run_all.cmd` 批处理说明）。DSS 专属脚本能力（`-headless`、命令脚本）已按官方文档适配并用契约单测覆盖，但本环境只有 PLE，**未在 DSS 真机执行**。Vensim 11 / 11.1 的官方功能变化（Runs Compare、XMILE、Synthesim overrides、AI companion、Kalman `:KFVERSION=2` 等）与 9/10/11 兼容边界见 [VENSIM_EDITIONS.md](skills/vensim-skill/references/VENSIM_EDITIONS.md)。
 
 ## 工作流程
 
@@ -80,15 +80,39 @@ Duggan 教材的 Student Flows 模型。原图有文字重叠、连线交叉和�
 
 ### 从 JSON 生成中文模型
 
-| 库存补货（两个平衡回路） | 水量负反馈 |
+`build` 从建模 JSON 一次生成并完成 natural 排版：普通信息线默认画直线（`shape=0`），只有反馈回路等才画圆弧（`shape=3` 折线），规则见[排版规则](#排版规则)。下面三张是 Python `preview --size 4k` 预览（3840×2160，字宽为估算值）：
+
+| 库存补货（两个平衡回路，6 直 2 弯） | 水量负反馈（3 直 2 弯） |
 | --- | --- |
-| ![库存示例](docs/assets/inventory_zh.png) | ![补水示例](docs/assets/water_feedback_zh.png) |
+| ![库存示例 Python 4K 预览](docs/assets/inventory_zh.png) | ![补水示例 Python 4K 预览](docs/assets/water_feedback_zh.png) |
 
-更复杂的完整模板：新能源汽车推广，3 个存量、4 条回路、共 23 个变量，`build` 一次生成，几何检查、`check --strict` 都通过。
+更复杂的完整模板：新能源汽车推广，3 个存量、4 条回路、共 23 个变量（14 直 11 弯），`build` 一次生成，`visual --strict` 与 `check --strict` 都通过。参数放在它直接影响的变量旁边，R/B 回路标记落在各自回路中央，零交叉。建模 JSON 见 [ev_adoption_zh.json](skills/vensim-skill/assets/templates/ev_adoption_zh.json)，写新模型时照这个写法起步。
 
-![新能源汽车推广](docs/assets/ev_adoption_zh.png)
+![新能源汽车推广 Python 4K 预览](docs/assets/ev_adoption_zh_4k.png)
 
-参数放在它直接影响的变量旁边，R/B 回路标记落在各自回路中央，零交叉。建模 JSON 见 [ev_adoption_zh.json](skills/vensim-skill/assets/templates/ev_adoption_zh.json)，写新模型时照这个写法起步。
+#### Vensim PLE 11.1.0 真机实拍（默认渲染器）
+
+以下为真实 Vensim PLE 11.1.0 x64（Wine 11.23，`Renderer=0` 默认草图渲染器，未开启 Compatible graphics）直接打开示例的截图：没有飞线，中文标签不折字，新建模型的 `zoom=5` 打开即铺满窗口。
+
+| 库存补货（Vensim 实拍） | 水量负反馈（Vensim 实拍） |
+| --- | --- |
+| ![库存示例 Vensim 11.1.0 实拍](docs/assets/vensim11_default_inventory_zh_model.png) | ![补水示例 Vensim 11.1.0 实拍](docs/assets/vensim11_default_water_feedback_zh_model.png) |
+
+新能源汽车推广（Vensim 实拍）：
+
+![新能源汽车推广 Vensim 11.1.0 实拍](docs/assets/vensim11_default_ev_adoption_zh_model.png)
+
+全窗截图：`Select View` 下拉框中的中文视图名正常显示，模型打开即铺满窗口（`zoom=5`）。
+
+![新能源汽车推广全窗 Vensim 11.1.0 实拍](docs/assets/vensim11_default_ev_adoption_zh_fullwindow.png)
+
+与 2.10.0 早期构建（信息线一律画成圆弧）对比，上为旧版、下为发布版（均为 Vensim PLE 11.1.0 默认渲染器实拍）：
+
+| 库存补货 新旧对比 | 水量负反馈 新旧对比 |
+| --- | --- |
+| ![库存补货对比](docs/assets/compare_inventory_zh.png) | ![水量负反馈对比](docs/assets/compare_water_feedback_zh.png) |
+
+![新能源汽车推广 新旧对比](docs/assets/compare_ev_adoption_zh.png)
 
 ### 仿真结果图
 
@@ -108,14 +132,22 @@ Duggan 教材的 Student Flows 模型。原图有文字重叠、连线交叉和�
 
 以上三张与下方相位图、小多图、结构图样张均已按 4K（`--size 4k`，3840×2160）生成；`goal` 报告流程默认就是 4K + report 风格。情景对比 4K：[docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png)。
 
-| 相位图（4K，两轴等比例，起点空心圆 + 方向箭头） | 小多图（4K，`--plot-style grid --panel-labels`） |
+| 相位图（4K，异量纲自适应铺满并标注，起点空心圆 + 方向箭头） | 小多图（4K，`--plot-style grid --panel-labels`） |
 | --- | --- |
 | ![相位图](docs/assets/phase_report.png) | ![小多图](docs/assets/grid_report.png) |
 
-结构图：`preview` 按 MDL 草图几何渲染 SVG/HTML/PNG，PNG 可出 1080p/2k/4K，`--view 视图名` 按视图导出，`--view all` 导出全部视图一览；阴影变量写 `<名称>`（无内侧空格）。字宽是估算值，与 Vensim 中的显示略有差别。下图左为 `ev_adoption_zh` 的 `preview --size 4k`（3840×2160），右为 `health_model` 三视图的 `preview --view all --size 2160x3840` 一览。
+相位图只在两轴量纲相同时强制等比例；量纲不同（如图中 `件/Month` 对 `件`）时自适应铺满画布，并在图内右上角标注量纲提示，见 [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md)。
+
+结构图：`preview` 按 MDL 草图几何渲染 SVG/HTML/PNG，PNG 可出 1080p/2k/4K，`--view 视图名` 按视图导出，`--view all` 导出全部视图一览；阴影变量写 `<名称>`（无内侧空格）。字宽是估算值，与 Vensim 中的显示略有差别。下图左为 `ev_adoption_zh` 的 `preview --size 4k`（3840×2160），右为 `health_model` 三视图按 2.10.0 规则重排后的 `preview --view all --size 2160x3840` 一览（三视图 `visual --strict` 零缺陷）。
 
 | ![新能源汽车推广 4K 结构图](docs/assets/ev_adoption_zh_4k.png) | ![health_model 视图一览](docs/assets/health_overview_4k.png) |
 | --- | --- |
+
+重排后两处放大：阀门旁的流量名按单行实际字宽让位，箭头不再穿过 `Rate C1 to C2/C3/C4`；`Discrepancy` 两侧入线停在文字外，`+`/`-` 与文字分开。
+
+![health_model 流量名放大](docs/assets/health_rate_labels_crop.png)
+
+![health_model Discrepancy 放大](docs/assets/health_discrepancy_crop.png)
 
 ## 安装
 

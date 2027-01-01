@@ -25,7 +25,7 @@ metadata:
 ## Vensim 版本兼容（9 / 10 / 11）
 
 - 本技能在 **Vensim PLE 11.1.0（Wine 11.23 真实运行）**实测通过检测、打开中文模型、Check/Units、仿真、截图与结构图预览；**Vensim 9/10 在本环境没有可执行文件，未真机实跑**，输出只用 Vensim 5 起沿用的 `V300` 官方草图字段（文档层面与 9/10 兼容）。
-- **Vensim 11 默认草图渲染器**在 Wine 下会把 `shape=1` 单控制点圆弧箭头画成横穿画布的长直线（官方参考模型同样复现）。因此 `build`/`layout` 默认把信息线写成等价的官方 `shape=3` Polyline Arrow（4–16 个采样点，沿裁剪后圆弧）；解析时自动归一化为单控制点圆弧。`layout --arrow-encoding arc`（或配置 `"arrow_encoding": "arc"`）保留旧式写法；`audit` 的 `legacy_arc_arrows` 会警告旧文件里的此类圆弧。打开别人给的旧模型遇飞线，在 Vensim 11 里 View → Compatible graphics（或 `venple.ini [vensim] Renderer=1`）即可。
+- **Vensim 11 默认草图渲染器**在 Wine 下会把 `shape=1` 单控制点圆弧箭头画成横穿画布的长直线（官方参考模型同样复现）。因此 `build`/`layout` 默认把普通单向/短连接写成官方 `shape=0` 直线，只有反馈回路、双向/平行边、避障与跨区域长连线写等价的官方 `shape=3` Polyline Arrow（4–16 个采样点，沿裁剪后圆弧）；解析时自动归一化为单控制点圆弧。`layout --arrow-encoding arc`（或配置 `"arrow_encoding": "arc"`）保留旧式圆弧写法；`audit` 的 `legacy_arc_arrows` 会警告旧文件里的此类圆弧。打开别人给的旧模型遇飞线，在 Vensim 11 里 View → Compatible graphics（或 `venple.ini [vensim] Renderer=1`）即可。
 - 新建模型的草图头写 `zoom=5`（fit to screen）与 `ppix,ppiy=96`；中文 5 字以上标签按字体留宽不折出孤立尾字。
 - `vensim-script` 增加 `--vensim-11`（`SPECIAL>CONTINUEONERROR|2`）与 `--headless`（附 `vensim -headless run_all.cmd` 说明）；这些是 DSS 能力，已按官方文档适配并有契约单测，本环境只有 PLE，**未在 DSS 真机执行**。官方 10→11/11.1 变化见 [VENSIM_EDITIONS.md](references/VENSIM_EDITIONS.md)。
 

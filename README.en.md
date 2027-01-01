@@ -44,9 +44,9 @@ The everyday path runs entirely on Python inside an AI sandbox (build, diagnose,
 
 ## Version compatibility (Vensim 9 / 10 / 11)
 
-- **Verified scope**: Vensim PLE 11.1.0 x64 (Build TK-2026-11-20.561, real run under Wine 11.23 + Xvfb) passed install/version detection, opening a Chinese model, Check/Units, simulation, Causes Strip capture, `vensim-selftest`/`manual`/`capture` and sketch preview; a real Windows desktop has not been verified. **No Vensim 9/10 executable exists in this environment, so 9/10 were not run.** Generated `.mdl` files use only the `V300` sketch fields documented since Vensim 5 (official *Sketch Format* / *Sketch Object Detail*), which the documentation describes for 9/10 as well.
-- **Vensim 11 sketch renderer**: 11.1.0 rewrote Windows sketch drawing; in Wine its default renderer turns legacy `shape=1` single-control-point arc arrows into long lines across the canvas (Vensim's own teacup/health models reproduce it), while straight arrows, pipes and `shape=3` Polyline Arrows draw correctly. `build`/`layout` therefore write arcs as equivalent `shape=3` polylines (4–16 intermediate points along the trimmed arc) by default; they render cleanly in 11.1.0 with both the default and Compatible graphics renderers, and are normalised back to single-control-point arcs when parsed. `layout --arrow-encoding arc` keeps the legacy form; `audit` warns about legacy non-collinear `shape=1` arcs. If an old model shows flying lines in Vensim 11, View → Compatible graphics (or `[vensim] Renderer=1` in `%APPDATA%\Vensim\venple.ini`) restores normal drawing.
-- **New-version interface**: generated models write `zoom=5` (fit to screen) and `ppix,ppiy=96` in the sketch header; CJK label widths leave room so 5–6 character names no longer wrap a lone last character onto a second line. `vensim-script` adds `--vensim-11` (emits `SPECIAL>CONTINUEONERROR|2`, stop on failure with a non-zero exit code) and `--headless` (adds the Vensim 11 DSS `vensim -headless run_all.cmd` batch notes). DSS-only scripting is adapted from the official documentation and covered by contract tests, but only PLE exists here, so **it was not executed on a real DSS install**. Official Vensim 11/11.1 changes (Runs Compare, XMILE, Synthesim overrides, AI companion, Kalman `:KFVERSION=2`, …) and the 9/10/11 compatibility boundary are listed in [VENSIM_EDITIONS.md](skills/vensim-skill/references/VENSIM_EDITIONS.md) (Chinese).
+- **Verified scope**: Vensim PLE 11.1.0 x64 (Build TK-2026-11-20.561, real run under Wine 11.23 + Xvfb) passed install/version detection, opening a Chinese model, Check/Units, simulation, Causes Strip capture, `vensim-selftest`/`manual`/`capture` and sketch preview; the three Chinese examples opened cleanly and survived Ctrl+S save and reopen under the default renderer (`Renderer=0`), and `vensim-selftest` passed 11/11; a real Windows desktop has not been verified. **No Vensim 9/10 executable exists in this environment, so 9/10 were not run.** Generated `.mdl` files use only the `V300` sketch fields documented since Vensim 5 (official *Sketch Format* / *Sketch Object Detail*), which the documentation describes for 9/10 as well.
+- **Vensim 11 sketch renderer**: 11.1.0 rewrote Windows sketch drawing; in Wine its default renderer turns legacy `shape=1` single-control-point arc arrows into long lines across the canvas (Vensim's own teacup/health models reproduce it), while straight arrows, pipes and `shape=3` Polyline Arrows draw correctly. `build`/`layout` therefore draw ordinary one-way and short links as straight lines in the official `shape=0` form, and use arcs only for feedback-loop links, bidirectional/parallel edges, obstacle avoidance and long cross-region links, written as equivalent `shape=3` polylines (4–16 intermediate points along the trimmed arc); they render cleanly in 11.1.0 with both the default and Compatible graphics renderers, and are normalised back to single-control-point arcs when parsed. `layout --arrow-encoding arc` keeps the legacy form; `audit` warns about legacy non-collinear `shape=1` arcs. If an old model shows flying lines in Vensim 11, View → Compatible graphics (or `[vensim] Renderer=1` in `%APPDATA%\Vensim\venple.ini`) restores normal drawing.
+- **New-version interface**: generated models write `zoom=5` (fit to screen) and `ppix,ppiy=96` in the sketch header; CJK labels of 5 or more characters are widened to their estimated width (4 or fewer keep the original width), so no lone last character wraps onto a second line. Phase plots force equal axes only when both axes share the same unit; with different or unrecorded units the axes fill the canvas adaptively with an in-plot unit note. `vensim-script` adds `--vensim-11` (emits `SPECIAL>CONTINUEONERROR|2`, stop on failure with a non-zero exit code) and `--headless` (implies `--vensim-11`; adds the Vensim 11 DSS `vensim -headless run_all.cmd` batch notes). DSS-only scripting is adapted from the official documentation and covered by contract tests, but only PLE exists here, so **it was not executed on a real DSS install**. Official Vensim 11/11.1 changes (Runs Compare, XMILE, Synthesim overrides, AI companion, Kalman `:KFVERSION=2`, …) and the 9/10/11 compatibility boundary are listed in [VENSIM_EDITIONS.md](skills/vensim-skill/references/VENSIM_EDITIONS.md) (Chinese).
 
 ## Workflow
 
@@ -80,15 +80,39 @@ A well-drawn original is not redrawn. Overshoot has two places where text touche
 
 ### Generating a model from JSON (Chinese variable names)
 
-| Inventory (two balancing loops) | Water level feedback |
+`build` produces the model from a JSON spec and lays it out with `natural` in one pass: ordinary information links are straight lines by default (`shape=0`); only feedback-loop links and the other cases in [Layout rules](#layout-rules) are arcs (`shape=3` polylines). The three images below are Python `preview --size 4k` renders (3840×2160, text widths estimated):
+
+| Inventory (two balancing loops, 6 straight / 2 arcs) | Water level feedback (3 straight / 2 arcs) |
 | --- | --- |
-| ![Inventory example](docs/assets/inventory_zh.png) | ![Water example](docs/assets/water_feedback_zh.png) |
+| ![Inventory example Python 4K preview](docs/assets/inventory_zh.png) | ![Water example Python 4K preview](docs/assets/water_feedback_zh.png) |
 
-A larger complete template: electric vehicle adoption, with 3 stocks, 4 loops and 23 variables. One `build` produces it, and both the geometry check and `check --strict` pass.
+A larger complete template: electric vehicle adoption, with 3 stocks, 4 loops and 23 variables (14 straight / 11 arcs). One `build` produces it, and both `visual --strict` and `check --strict` pass. Parameters sit next to the variable they act on, R/B loop markers sit in the middle of their loops, and nothing crosses. The model spec is [ev_adoption_zh.json](skills/vensim-skill/assets/templates/ev_adoption_zh.json); start new models from its style.
 
-![Electric vehicle adoption](docs/assets/ev_adoption_zh.png)
+![Electric vehicle adoption Python 4K preview](docs/assets/ev_adoption_zh_4k.png)
 
-Parameters sit next to the variable they act on, R/B loop markers sit in the middle of their loops, and nothing crosses. The model spec is [ev_adoption_zh.json](skills/vensim-skill/assets/templates/ev_adoption_zh.json); start new models from its style.
+#### Real Vensim PLE 11.1.0 captures (default renderer)
+
+These are screenshots of real Vensim PLE 11.1.0 x64 (Wine 11.23, `Renderer=0` default sketch renderer, Compatible graphics off) opening the bundled examples directly: no flying lines, no wrapped CJK labels, and models written with `zoom=5` fill the window on opening.
+
+| Inventory (Vensim capture) | Water level feedback (Vensim capture) |
+| --- | --- |
+| ![Inventory example Vensim 11.1.0 capture](docs/assets/vensim11_default_inventory_zh_model.png) | ![Water example Vensim 11.1.0 capture](docs/assets/vensim11_default_water_feedback_zh_model.png) |
+
+Electric vehicle adoption (Vensim capture):
+
+![Electric vehicle adoption Vensim 11.1.0 capture](docs/assets/vensim11_default_ev_adoption_zh_model.png)
+
+Full window: the Chinese view name shows in the `Select View` drop-down and the diagram fills the window on opening (`zoom=5`).
+
+![Electric vehicle adoption full-window Vensim 11.1.0 capture](docs/assets/vensim11_default_ev_adoption_zh_fullwindow.png)
+
+Compared with the earlier 2.10.0 build, where every information link was drawn as an arc: top is the old build, bottom is this release (both real captures in Vensim PLE 11.1.0 with the default renderer):
+
+| Inventory, before / after | Water level feedback, before / after |
+| --- | --- |
+| ![Inventory before/after](docs/assets/compare_inventory_zh.png) | ![Water feedback before/after](docs/assets/compare_water_feedback_zh.png) |
+
+![Electric vehicle adoption before/after](docs/assets/compare_ev_adoption_zh.png)
 
 ### Result plots
 
@@ -108,14 +132,22 @@ Default and report use the Okabe–Ito colour-blind-safe palette; `plain` is all
 
 All three plots above, the phase plot, the small multiples and the structure diagrams below are generated at 4K (`--size 4k`, 3840×2160); the `goal` report flow defaults to 4K with the report style. Scenario comparison at 4K: [docs/assets/inventory_scenarios_4k.png](docs/assets/inventory_scenarios_4k.png).
 
-| Phase plot (4K, equal aspect, open start marker, direction arrows) | Small multiples (4K, `--plot-style grid --panel-labels`) |
+| Phase plot (4K, adaptive axes with a unit note when units differ, open start marker, direction arrows) | Small multiples (4K, `--plot-style grid --panel-labels`) |
 | --- | --- |
 | ![phase](docs/assets/phase_report.png) | ![grid](docs/assets/grid_report.png) |
 
-Structure diagrams: `preview` renders SVG/HTML/PNG from the MDL sketch geometry; PNG supports 1080p/2k/4K, `--view NAME` exports one view and `--view all` exports an overview of all views; shadow variables are written `<name>` without inner spaces. Text widths are estimated and differ slightly from Vensim. Left: `ev_adoption_zh` at `preview --size 4k` (3840×2160); right: `health_model` three-view overview at `preview --view all --size 2160x3840`.
+Phase plots force equal axes only when both axes share the same unit; when the units differ (here `件/Month` against `件`) the axes fill the canvas adaptively and a unit note is drawn inside the top-right corner; see [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md) (Chinese).
+
+Structure diagrams: `preview` renders SVG/HTML/PNG from the MDL sketch geometry; PNG supports 1080p/2k/4K, `--view NAME` exports one view and `--view all` exports an overview of all views; shadow variables are written `<name>` without inner spaces. Text widths are estimated and differ slightly from Vensim. Left: `ev_adoption_zh` at `preview --size 4k` (3840×2160); right: `health_model` three-view overview at `preview --view all --size 2160x3840` after re-layout under the 2.10.0 rules (`visual --strict` passes on all three views).
 
 | ![EV adoption 4K structure diagram](docs/assets/ev_adoption_zh_4k.png) | ![health_model overview](docs/assets/health_overview_4k.png) |
 | --- | --- |
+
+Two close-ups after the re-layout: flow labels beside valves are given their real single-line width, so arrows no longer cut through `Rate C1 to C2/C3/C4`; the two links into `Discrepancy` stop outside the text with `+`/`-` clear of it.
+
+![health_model rate label close-up](docs/assets/health_rate_labels_crop.png)
+
+![health_model Discrepancy close-up](docs/assets/health_discrepancy_crop.png)
 
 ## Install
 

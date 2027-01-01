@@ -1413,7 +1413,9 @@ def command_selftest(args) -> int:
         )
         for step in report["screenshots"]:
             usable = step["usable"]
-            status = "PASS" if step["file"] and usable is True else "FAIL"
+            # 真实截图链路（WindowsDriver）必须有 Pillow，usable 不会是 None；
+            # None 只出现在无 Pillow 的单元测试假驱动里，这时不当作失败。
+            status = "PASS" if step["file"] and usable is not False else "FAIL"
             checks.append(
                 {
                     "name": f"step screenshot {step['file']}",

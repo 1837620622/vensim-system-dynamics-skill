@@ -878,9 +878,7 @@ def phase_figure(
         raise ValueError("曲线数超过 max_lines，请分组出图或改用 --plot-style band")
     colors, styles = config["colors"], config["line_styles"]
     figure_width, figure_height = config["width_inches"], config["height_inches"]
-    auto_equal, x_unit, y_unit, phase_note = _phase_units_relation(
-        results, x_variable, variable
-    )
+    auto_equal, x_unit, y_unit, phase_note = _phase_units_relation(results, x_variable, variable)
     if equal_aspect is None:
         equal_aspect = auto_equal
     if not config.get("_fixed_canvas") and equal_aspect:
@@ -963,7 +961,10 @@ def phase_figure(
     else:
         axis.set_aspect("auto")
         axis._phase_aspect_mode = "auto"
-        note = phase_note or f"Units differ (x: {x_unit or '?'}, y: {y_unit or '?'}); axes not equal-scaled"
+        note = (
+            phase_note
+            or f"Units differ (x: {x_unit or '?'}, y: {y_unit or '?'}); axes not equal-scaled"
+        )
         axis._phase_note = note
         axis.text(
             0.992,

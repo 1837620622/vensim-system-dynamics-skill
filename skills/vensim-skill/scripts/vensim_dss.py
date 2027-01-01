@@ -171,14 +171,18 @@ def build_files(
         else ""
     )
     files["README.txt"] = README.format(
-        model=model_ref, mapping=mapping, count=len(variables), v11_note=v11_note, headless_note=headless_note
+        model=model_ref,
+        mapping=mapping,
+        count=len(variables),
+        v11_note=v11_note,
+        headless_note=headless_note,
     )
     if headless:
         # 仅生成给批处理调用的说明文件，不猜测本机可执行文件名（venPLE64.exe / Vensim.exe 因版本而异）。
         files["run_headless.txt"] = (
             "Vensim 11 DSS 无界面运行：\n"
             "  1. 打开命令行，进入本目录；\n"
-            "  2. \"<Vensim 可执行文件>\" -headless run_all.cmd ; echo %ERRORLEVEL%\n"
+            '  2. "<Vensim 可执行文件>" -headless run_all.cmd ; echo %ERRORLEVEL%\n'
             "     -headless 隐含 -log；任何提示自动取取消答案；脚本失败时退出码非零（CONTINUEONERROR|2）。\n"
             "  3. 运行名相同的 current.vdfx 输出到模型所在目录，结果图先写入 graphs.vgd 再在界面/导出中查看。\n"
             "官方文档：Vensim 11 Command Scripts；本功能属于 DSS 许可范围。\n"

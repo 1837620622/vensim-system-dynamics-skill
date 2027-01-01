@@ -1,6 +1,8 @@
 # 更新记录
 
-## 未发布（Vensim 11.1.0 草图飞线兼容修复，待复核后发版）
+## 2.10.0（2027-01-01）
+
+Vensim 11.1.0 草图飞线兼容修复。
 
 ### 根因（真 Vensim 11.1.0 实测，2027-01-01）
 - **不是模型文件字段非法**：官方 Sketch Object Detail 的箭头记录 `1,id,from,to,shape,hid,pol,thick,hasf,dtype,res,color,font,np|plist` 与示例 `.mdl` 逐字段对得上；Vensim 11.1.0 打开旧示例后 Ctrl+S 另存，写回的箭头几何字段不变（仅 font 规范成 `|||0-0-0`、管道中点重算）。

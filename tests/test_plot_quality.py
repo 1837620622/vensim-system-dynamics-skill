@@ -367,7 +367,9 @@ def test_phase_has_equal_aspect_start_marker_and_bounded_arrows():
     same = []
     for label, result in results:
         meta = {**result.metadata, "variable_units": {"库存": "件", "补货": "件"}}
-        same.append((label, SimpleNamespace(times=result.times, series=result.series, metadata=meta)))
+        same.append(
+            (label, SimpleNamespace(times=result.times, series=result.series, metadata=meta))
+        )
     figure = phase_figure(same, "库存", "补货", "补货 (件)", config=config)
     axis = figure.axes[0]
     assert axis.get_aspect() == 1.0

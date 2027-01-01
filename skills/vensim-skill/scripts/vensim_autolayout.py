@@ -368,9 +368,7 @@ def parse_views(
             ):
                 continue
             source, target = objects[arrow.from_id], objects[arrow.to_id]
-            control = polyline_arc_control(
-                (source.x, source.y), arrow.points, (target.x, target.y)
-            )
+            control = polyline_arc_control((source.x, source.y), arrow.points, (target.x, target.y))
             if control is not None:
                 arrows[index] = dataclasses.replace(arrow, shape=1, points=[control])
         views.append(
@@ -1159,7 +1157,11 @@ def command_layout(
     if config.get("arrow_encoding", "polyline") == "polyline":
         converted = convert_legacy_arcs(
             lines,
-            [v for v in parse_views(lines, stock_names_holder, time_names_holder) if v.index in chosen_indices],
+            [
+                v
+                for v in parse_views(lines, stock_names_holder, time_names_holder)
+                if v.index in chosen_indices
+            ],
             config,
         )
         for item in report["views"]:

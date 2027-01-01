@@ -341,7 +341,7 @@ def test_arc_polyline_roundtrip_and_legacy_detection(tmp_path):
         "10,2,B,400,100,35,14,0,3,0,0,0,0,0,0\n"
         "1,3,1,2,1,0,43,0,1,64,0,0-0-0,,1|(250,50)|\n"
     )
-    source.write_text(sketch([], []) .replace("V300\n*View\n", "V300\n*View\n") + line)
+    source.write_text(sketch([], []).replace("V300\n*View\n", "V300\n*View\n") + line)
     # 先确认旧式单点圆弧会被 audit 的 legacy_arc_arrows 标出
     legacy = load_mdl(source)[1][0]
     assert legacy.arrows[0].source_shape == 1
@@ -349,7 +349,11 @@ def test_arc_polyline_roundtrip_and_legacy_detection(tmp_path):
     # 用默认 polyline 编码改写：shape=3、4~16 个中间点，全部落在两端文字框之外
     view = legacy
     rewritten = update_arrow_line(
-        line.splitlines(True)[2], (250, 50), {"style": "monochrome"}, view.objects[1], view.objects[2]
+        line.splitlines(True)[2],
+        (250, 50),
+        {"style": "monochrome"},
+        view.objects[1],
+        view.objects[2],
     )
     fields, tail = __import__("vensim_autolayout").split_arrow_record(rewritten.strip())
     assert fields[4] == "3"
@@ -361,9 +365,7 @@ def test_arc_polyline_roundtrip_and_legacy_detection(tmp_path):
     assert all(not inside(point, box(view.objects[1])) for point in pts)
     assert all(not inside(point, box(view.objects[2])) for point in pts)
     # 写成文件再读回：自动归一化成单控制点圆弧，不再触发 Vensim 11 风险提示
-    text = sketch(
-        [node(1, "A", 100, 100), node(2, "B", 400, 100)], [rewritten.strip()]
-    )
+    text = sketch([node(1, "A", 100, 100), node(2, "B", 400, 100)], [rewritten.strip()])
     output.write_text(text)
     parsed = load_mdl(output)[1][0]
     assert parsed.arrows[0].shape == 1 and len(parsed.arrows[0].points) == 1

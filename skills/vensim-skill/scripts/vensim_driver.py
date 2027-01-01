@@ -15,7 +15,7 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import re
-import subprocess  # nosec B404 - 启动本机 Vensim 进程
+import subprocess  # nosec B404 # 启动本机 Vensim 进程
 import sys
 import time
 from pathlib import Path

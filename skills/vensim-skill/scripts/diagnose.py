@@ -81,7 +81,7 @@ def parse_unit(text: str) -> dict[str, float] | None:
         token = value[match_start:index].strip()
         if not token:
             continue
-        if token == "1":  # nosec B105 - 单位字符串里的数字 1，不是密码
+        if token == "1":  # nosec B105 # 单位字符串里的数字 1，不是密码
             continue
         if not all(char.isalnum() or char in "_−-" or ord(char) > 0x2E7F for char in token):
             return None

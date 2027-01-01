@@ -1,4 +1,4 @@
-"""真实 Vensim 实跑抓出的 P0/P1 缺陷回归测试（Z:\…\handoffs\…-实跑-…/REPORT.md）。
+r"""真实 Vensim 实跑抓出的 P0/P1 缺陷回归测试（Z:\…\handoffs\…-实跑-…/REPORT.md）。
 
 覆盖：cp1252 管道下的 UTF-8 输出、显式 --vensim-exe 与版本号规范化、点击按钮只认 Button 类、
 focus 不缩小最大化窗口、窗口匹配跳过 Splash/About、黑像素占比 > 50% 判失败、

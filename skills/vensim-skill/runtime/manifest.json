@@ -1,0 +1,211 @@
+{
+  "schema": 1,
+  "generated": "2027-01-02",
+  "policy": "只记录官方发布的下载地址、文件大小与 SHA-256；仓库不包含任何闭源二进制、安装器、微软字体或第三方 DLL。下载与安装由使用者自行决定，runtime install-plan 只负责打印命令与校验。",
+  "verified": "2027-01-02 实时抓取 GitHub Releases API 的资产清单（名称/字节数/SHA-256 与 API digest 一致）；ARM64 运行时未在 ARM64 宿主实跑，未伪造任何 ARM64 耗时或通过率。",
+  "vensim": {
+    "product": "Vensim PLE 11.1.0 x64",
+    "installer": {
+      "filename": "VensimPLEx64Setup.exe",
+      "size": 135615984,
+      "sha256": "43e2a9b0e3a866fe828f35c411b7f92ca769622619652e269b6c28d3341634b6",
+      "source": "Ventana Systems official download (BYO: user-supplied; this repository does not redistribute it)",
+      "packaging": "Inno Setup 5.5.7 (PE32 32-bit)",
+      "silent_args": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CURRENTUSER /DIR=<dir>",
+      "license": "Vensim PLE is free for personal/educational use; commercial use has a 90-day evaluation period, then a licence is required"
+    },
+    "installed_exe_reference": {
+      "filename": "venPLE64.exe",
+      "size": 47150048,
+      "sha256": "5b408f024c740dca12cda6d2314ea7e244028c54c8e15b7388c5d25797a057eb",
+      "note": "仅用于核对本机安装是否与官方 Vensim PLE 11.1.0 x64 一致；不随仓库分发"
+    }
+  },
+  "runtimes": {
+    "hangover-12.0-rc3": {
+      "kind": "Wine for ARM64 (Wine 12.0-rc + FEX 2612.1 with bundled unixlibs + Box64)",
+      "license": "LGPL-2.1",
+      "release_url": "https://github.com/AndreRH/hangover/releases/tag/hangover-12.0-rc3",
+      "published_at": "2026-12-20T15:00:30Z",
+      "notes": "Updated FEX to 2612.1; Bundled FEX unixlibs. 免 root：解包 tar 或 dpkg -x 到自选目录即可，不需要 binfmt_misc、不需要 FUSE、不需要 root。",
+      "assets": [
+        {
+          "name": "hangover_12.0-rc3_debian12_bookworm_arm64.tar",
+          "size": 292413440,
+          "sha256": "97eacf6da93a43e2d939dfea0a7e610847154d8a23e65bf5f3286bee5763c266",
+          "url": "https://github.com/AndreRH/hangover/releases/download/hangover-12.0-rc3/hangover_12.0-rc3_debian12_bookworm_arm64.tar"
+        },
+        {
+          "name": "hangover_12.0-rc3_debian13_trixie_arm64.tar",
+          "size": 292311040,
+          "sha256": "0dd5089160a469ed511f8ba9fa73399126247be03638429df5d4009ffae14940",
+          "url": "https://github.com/AndreRH/hangover/releases/download/hangover-12.0-rc3/hangover_12.0-rc3_debian13_trixie_arm64.tar"
+        },
+        {
+          "name": "hangover_12.0-rc3_ubuntu2204_jammy_arm64.tar",
+          "size": 313159680,
+          "sha256": "26621ef9cca8b72f5087147490c6296f4d5b7db481cafaa0cddae755eff71417",
+          "url": "https://github.com/AndreRH/hangover/releases/download/hangover-12.0-rc3/hangover_12.0-rc3_ubuntu2204_jammy_arm64.tar"
+        },
+        {
+          "name": "hangover_12.0-rc3_ubuntu2404_noble_arm64.tar",
+          "size": 307630080,
+          "sha256": "e174d6493796dd1a79b2e373700176a3c1a8ee43d0dfaf2e40a1786bda493911",
+          "url": "https://github.com/AndreRH/hangover/releases/download/hangover-12.0-rc3/hangover_12.0-rc3_ubuntu2404_noble_arm64.tar"
+        },
+        {
+          "name": "hangover_12.0-rc3_ubuntu2604_resolute_arm64.tar",
+          "size": 306063360,
+          "sha256": "c806c56305e2916206452a08f2f440e61f5bac27770eb961d5cc9625045792bc",
+          "url": "https://github.com/AndreRH/hangover/releases/download/hangover-12.0-rc3/hangover_12.0-rc3_ubuntu2604_resolute_arm64.tar"
+        },
+        {
+          "name": "hangover_12.0-rc3_dlls.tar",
+          "size": 30976000,
+          "sha256": "794ba4d89d6555cda4fcdea80ecd04eb84e93f626cbb734d40fcfd169467b0a6",
+          "url": "https://github.com/AndreRH/hangover/releases/download/hangover-12.0-rc3/hangover_12.0-rc3_dlls.tar"
+        }
+      ]
+    },
+    "hangover-11.16": {
+      "kind": "Wine for ARM64 (Wine 11.x + FEX 2608 + Box64 v0.4.4)",
+      "license": "LGPL-2.1",
+      "release_url": "https://github.com/AndreRH/hangover/releases/tag/hangover-11.16",
+      "published_at": "2026-08-30T19:39:12Z",
+      "notes": "Updated FEX to 2608; Updated Box64 to v0.4.4; llvm-mingw toolchain with fixed exit thunks for vararg functions; wine-mono support (from upstream wine; automated wine-mono download broken, workaround: WINEDEBUG=wininet wine wineboot -u). 稳妥版，适合旧发行版（Debian 12 / Ubuntu 22.04 / 25.10）。",
+      "assets": [
+        {
+          "name": "hangover_11.16_debian12_bookworm_arm64.tar",
+          "size": 293027840,
+          "sha256": "dd7373202a168b7200cc36627a25b588511f3783756c2661bf4c022be8380aa8",
+          "url": "https://github.com/AndreRH/hangover/releases/download/hangover-11.16/hangover_11.16_debian12_bookworm_arm64.tar"
+        },
+        {
+          "name": "hangover_11.16_debian13_trixie_arm64.tar",
+          "size": 293099520,
+          "sha256": "b5493f5903ab3c05f78bf4c03b06ac0005eb26f732437748c1592fefa45e861a",
+          "url": "https://github.com/AndreRH/hangover/releases/download/hangover-11.16/hangover_11.16_debian13_trixie_arm64.tar"
+        },
+        {
+          "name": "hangover_11.16_ubuntu2204_jammy_arm64.tar",
+          "size": 312883200,
+          "sha256": "ecde5846b2f1b23d394fede04a52cbf31853076b85e98d53a391d9e758345488",
+          "url": "https://github.com/AndreRH/hangover/releases/download/hangover-11.16/hangover_11.16_ubuntu2204_jammy_arm64.tar"
+        },
+        {
+          "name": "hangover_11.16_ubuntu2404_noble_arm64.tar",
+          "size": 307138560,
+          "sha256": "94611dad2b23978d35825a018c81b3947caaec174aa04c052849d37bc6a39e72",
+          "url": "https://github.com/AndreRH/hangover/releases/download/hangover-11.16/hangover_11.16_ubuntu2404_noble_arm64.tar"
+        },
+        {
+          "name": "hangover_11.16_ubuntu2510_questing_arm64.tar",
+          "size": 305745920,
+          "sha256": "c2cd1530649d8854afc8b86a8fbb581523dc548294b4e77682fe0beeedda6f52",
+          "url": "https://github.com/AndreRH/hangover/releases/download/hangover-11.16/hangover_11.16_ubuntu2510_questing_arm64.tar"
+        },
+        {
+          "name": "hangover_11.16_ubuntu2604_resolute_arm64.tar",
+          "size": 305653760,
+          "sha256": "bdf7d91d67367a3dc6e856be3c6ab16e8d3b9049e7cd197844df20a7e4b45c52",
+          "url": "https://github.com/AndreRH/hangover/releases/download/hangover-11.16/hangover_11.16_ubuntu2604_resolute_arm64.tar"
+        },
+        {
+          "name": "hangover_11.16_dlls.tar",
+          "size": 30126080,
+          "sha256": "645bcdf861db157b9057854c98797cedb477a00723429a1b996450dfb28fc6d2",
+          "url": "https://github.com/AndreRH/hangover/releases/download/hangover-11.16/hangover_11.16_dlls.tar"
+        }
+      ]
+    },
+    "box64-v0.4.6": {
+      "kind": "x86_64-on-ARM64 emulator (Box64 / Box64EC / WowBox64)",
+      "license": "MIT",
+      "release_url": "https://github.com/ptitSeb/box64/releases/tag/v0.4.6",
+      "published_at": "2026-12-30T19:48:45Z",
+      "notes": "含 ARM64EC 的 box64ec.dll（Wine 里跑 x64 PE）与 wowbox64.dll（32 位）；Linux 版 box64 走源码/发行版包。0.4.6 起大幅改进 16K/64K 宿主页上的「假 4K」（ELF 映射、mmap/mprotect、4K 保护跟踪）。TSO 默认关：在 Box64 下跑 Vensim 先设 BOX64_DYNAREC_STRONGMEM=1，仍不稳升 2。",
+      "assets": [
+        {
+          "name": "box64-latest-Release-wcp.zip",
+          "size": 5450953,
+          "sha256": "e02ae623d3006f20403d3917759107a149ae3ce7245e75eace973435f4604fca",
+          "url": "https://github.com/ptitSeb/box64/releases/download/v0.4.6/box64-latest-Release-wcp.zip"
+        },
+        {
+          "name": "box64ec-Release.zip",
+          "size": 1650409,
+          "sha256": "c5d186c75a51aeed8e4e3e1dd756018e8d8578b4bc830dceee6b2f5fb753a403",
+          "url": "https://github.com/ptitSeb/box64/releases/download/v0.4.6/box64ec-Release.zip"
+        },
+        {
+          "name": "box64ec-WoA.zip",
+          "size": 1656216,
+          "sha256": "d0f8ee7ff1af09e9c7289a96d66e93949dd66406b103394de6f65a3e8aa772ac",
+          "url": "https://github.com/ptitSeb/box64/releases/download/v0.4.6/box64ec-WoA.zip"
+        },
+        {
+          "name": "wowbox64-Release.zip",
+          "size": 1430549,
+          "sha256": "183efce73bd462c3348801eb67ea7725808bbe43b1bba7571e7bde1e7143f382",
+          "url": "https://github.com/ptitSeb/box64/releases/download/v0.4.6/wowbox64-Release.zip"
+        },
+        {
+          "name": "wowbox64-WoA.zip",
+          "size": 1435800,
+          "sha256": "022ba9a1877033ca8eca7996666f754285fe3d31b3f691da6e6aad669766c19b",
+          "url": "https://github.com/ptitSeb/box64/releases/download/v0.4.6/wowbox64-WoA.zip"
+        }
+      ]
+    },
+    "FEX-2612.1": {
+      "kind": "x86_64-on-ARM64 emulator (ARM64EC PE DLL + unixlib)",
+      "license": "MIT",
+      "release_url": "https://github.com/FEX-Emu/FEX/releases/tag/FEX-2612.1",
+      "published_at": "2026-12-11T00:33:47Z",
+      "notes": "GitHub Release 没有二进制资产（只有源码 tag；发行靠 PPA/CI 与上游集成，Hangover 12.0-rc3 已把 FEX 2612.1 及 unixlib 随 Wine 一起打包）。TSO 内存序默认开（多线程更稳），FEX_TSOENABLED=0 会破坏多线程应用，不要关。",
+      "assets": []
+    }
+  },
+  "env_contract": {
+    "common": {
+      "WINEDEBUG": "-all",
+      "WINEDLLOVERRIDES": "mscoree,mshtml=",
+      "PYTHONUTF8": "1",
+      "VENSIM_SKILL_DRIVE_SETTLE": "0.25"
+    },
+    "x86_64_linux": {
+      "wine": "system or portable Wine 11.x (wow64/amd64)",
+      "env": {
+        "WINEDEBUG": "-all",
+        "WINEDLLOVERRIDES": "mscoree,mshtml="
+      }
+    },
+    "arm64_hangover": {
+      "primary": {
+        "HODLL64": "libarm64ecfex.dll",
+        "HODLL": "wowbox64.dll",
+        "FEX_TSOENABLED": "1 (default; keep enabled)"
+      },
+      "fallbacks": [
+        {
+          "name": "hangover + Box64EC",
+          "env": {
+            "HODLL64": "box64ec.dll",
+            "BOX64_DYNAREC_STRONGMEM": "1"
+          }
+        },
+        {
+          "name": "Linux box64 0.4.6 + x86_64 Wine",
+          "env": {
+            "BOX64_DYNAREC_STRONGMEM": "1"
+          },
+          "note": "box64 <wine64> venPLE64.exe；16K 内核用 0.4.6 假 4K"
+        },
+        {
+          "name": "qemu-x86_64 + x86_64 Wine",
+          "note": "慢 5–20×，语义最保守的兜底"
+        }
+      ]
+    }
+  }
+}

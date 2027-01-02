@@ -27,7 +27,7 @@ from pathlib import Path
 
 from console import configure_stdio
 from mdl_document import MdlDocument, atomic_write, preflight_outputs
-from vensim_driver import StepFailed
+from vensim_driver import DriverError, StepFailed
 from vensim_editions import (
     CHECKED,
     EDITION_NAMES,
@@ -65,26 +65,32 @@ ACTION_KEYS = {
     "click_at": {"type", "x", "y"},
     "quit": {"type", "window"},
 }
-# 每类动作执行后的默认等待（秒）
+# 每类动作执行后的默认等待（秒）。v2.12.0 起事件驱动（wait_ready / wait_message_dialog / 截图重试），
+# 固定的 12.1 s 睡眠降为 0.1–0.3 s；可用过程步骤的 settle_seconds 单独覆盖。
 ACTION_SETTLE = {
-    "launch": 1.5,
-    "open_model": 1.5,
-    "hotkey": 0.4,
-    "type": 0.3,
-    "click": 0.8,
-    "wait_window": 0.3,
+    "launch": 0.3,
+    "open_model": 0.3,
+    "hotkey": 0.1,
+    "type": 0.1,
+    "click": 0.2,
+    "wait_window": 0.1,
     "wait_seconds": 0.0,
     "screenshot": 0.0,
-    "check_model": 1.5,
-    "units_check": 1.5,
-    "run_simulation": 2.5,
-    "simulation_setup": 0.8,
-    "switch_view": 0.6,
-    "command_script": 3.0,
-    "dismiss": 0.8,
-    "click_at": 1.0,
-    "quit": 0.8,
+    "check_model": 0.3,
+    "units_check": 0.3,
+    "run_simulation": 0.3,
+    "simulation_setup": 0.2,
+    "switch_view": 0.2,
+    "command_script": 0.5,
+    "dismiss": 0.15,
+    "click_at": 0.3,
+    "quit": 0.1,
 }
+# 截图质量不足（全黑/被模态框遮挡/尚未绘完）时的自动重试：最多 5 次，每次间隔 0.2 s
+SCREENSHOT_MAX_ATTEMPTS = 5
+SCREENSHOT_RETRY_WAIT = 0.2
+# 「Question from Vensim」覆盖询问的非阻塞探测时长（旧版 1.2 s 阻塞白等）
+OVERWRITE_PROBE_SECONDS = 0.3
 STEP_KEYS = {
     "id",
     "title",
@@ -133,6 +139,10 @@ ACTION_TEXT = {
 
 class ProcedureError(ValueError):
     """过程文件不符合格式。"""
+
+
+class ProcedureTimeout(StepFailed):
+    """整体 --timeout 到期，过程没有跑完（退出码 5）。"""
 
 
 # ---------------------------------------------------------------------------
@@ -478,6 +488,17 @@ def execute_action(driver, action: dict, state: dict, base_dir: Path) -> str:
             args.append(text)
         driver.launch(str(exe), args)
         state["window"] = driver.wait_window(window, timeout=float(action.get("timeout", 45.0)))
+        # 事件驱动就绪：看到更新检查/About/自动备份对话框就点掉，主窗含 Workbench Variable 即走
+        model_name = Path(state["model_path"]).name if state.get("model_path") else None
+        ready = driver.wait_ready(
+            model_name=model_name, timeout=min(float(action.get("timeout", 45.0)), 30.0)
+        )
+        if isinstance(ready, dict) and ready.get("main_hwnd"):
+            state["window"] = ready["main_hwnd"]
+            state["window_title"] = ready.get("title") or ""
+            if ready.get("dismissed"):
+                state.setdefault("dismissed", []).extend(ready["dismissed"])
+            state["ready"] = ready
         return f"启动 `{Path(exe).name}`" + (f"，参数 {args}" if args else "")
     if kind == "wait_seconds":
         driver.wait(float(action["seconds"]))
@@ -492,8 +513,13 @@ def execute_action(driver, action: dict, state: dict, base_dir: Path) -> str:
                 state["dismiss_skipped"] = True
                 return f"未出现含「{action['button']}」按钮的对话框（可选步骤，跳过）"
             raise StepFailed(f"等待含「{action['button']}」按钮的对话框超时（{timeout:g} 秒）")
+        if result.get("dismissed", True) is False:
+            raise StepFailed(
+                f"对话框「{result.get('title', '')}」点击「{action['button']}」后仍未关闭："
+                f"{result.get('reason', '窗口仍在')}"
+            )
         state.setdefault("dismissed", []).append(result)
-        return f"对话框「{result.get('title', '')}」点击「{action['button']}」"
+        return f"对话框「{result.get('title', '')}」点击「{action['button']}」（已关闭）"
     if kind == "click_at":
         driver.click_at(int(action["x"]), int(action["y"]))
         return f"在屏幕坐标 ({action['x']}, {action['y']}) 单击"
@@ -562,14 +588,22 @@ def execute_action(driver, action: dict, state: dict, base_dir: Path) -> str:
     if kind == "run_simulation":
         started = time.time()
         driver.hotkey("ctrl+r")
-        driver.wait(0.5)
-        # 目录里已有 current.vdfx 时会弹 Question from Vensim（覆盖确认），自动点 Yes
+        driver.wait(0.3)
+        # 目录里已有 current.vdfx 时会弹 Question from Vensim（覆盖确认），自动点 Yes。
+        # 只探测 0.3 s（旧版阻塞 1.2 s）；干净目录永远不弹框。
         if hasattr(driver, "dismiss_dialog"):
             try:
-                prompt = driver.dismiss_dialog("Yes", r"Question from Vensim", 1.2)
+                prompt = driver.dismiss_dialog(
+                    "Yes", r"Question from Vensim", OVERWRITE_PROBE_SECONDS
+                )
             except Exception:  # noqa: BLE001 - 没有覆盖询问时忽略
                 prompt = None
             if prompt:
+                if prompt.get("dismissed", True) is False:
+                    raise StepFailed(
+                        f"覆盖询问对话框「{prompt.get('title', '')}」点击 Yes 后仍未关闭："
+                        f"{prompt.get('reason', '窗口仍在')}"
+                    )
                 state.setdefault("dismissed", []).append(prompt)
         timeout = float(action.get("timeout", 15.0))
         result_file = _wait_result_file(state.get("model_path"), started, timeout)
@@ -935,6 +969,7 @@ def run_procedure(
     candidate: dict | None = None,
     exe: str | None = None,
     log=print,
+    total_timeout: float | None = None,
 ) -> dict:
     procedure_path = Path(procedure_path)
     output_dir = Path(output_dir)
@@ -945,6 +980,7 @@ def run_procedure(
     outputs = [output_dir / "manual.md", output_dir / "manual.html", output_dir / "manual.json"]
     inputs = [procedure_path, *([model_path] if model_path else [])]
     preflight_outputs(outputs, inputs)
+    deadline = time.monotonic() + total_timeout if total_timeout else None
     images_dir = output_dir / "images"
     images_dir.mkdir(parents=True, exist_ok=True)
     state = {
@@ -967,6 +1003,7 @@ def run_procedure(
         "failed_step": None,
         "error": None,
         "result_file": None,
+        "timed_out": False,
     }
     failure: Exception | None = None
     previous_sha: str | None = None
@@ -992,6 +1029,18 @@ def run_procedure(
         if failure is not None:
             record["status"] = "skipped"
             record["error"] = "前序步骤失败，未执行"
+            manual["steps"].append(record)
+            continue
+        if deadline is not None and time.monotonic() >= deadline:
+            timeout_error = ProcedureTimeout(f"整体超时（{total_timeout:g} 秒）")
+            failure = timeout_error
+            manual["ok"] = False
+            manual["timed_out"] = True
+            manual["failed_step"] = step["index"]
+            manual["error"] = f"ProcedureTimeout: {timeout_error}"
+            record["status"] = "failed"
+            record["error"] = manual["error"]
+            log(f"[{step['index']:02d}] FAIL  {record['error']}")
             manual["steps"].append(record)
             continue
         state.pop("dialog_window", None)
@@ -1020,21 +1069,38 @@ def run_procedure(
                 safe_id = re.sub(r"[^\w-]+", "_", step["id"])[:40].strip("_") or "step"
                 filename = f"{step['index']:02d}_{safe_id}.png"
                 image_path = images_dir / filename
-                info = driver.screenshot(image_path, window=window_handle) or {}
-                if not image_path.is_file():
-                    raise ProcedureError(f"第 {step['index']:02d} 步没有生成截图文件: {image_path}")
-                width, height = png_dimensions(image_path)
-                quality = _screenshot_quality(image_path)
+                # 截图质量不足（全黑/被模态框遮挡/尚未绘完）时自动重试：≤5 次 × 0.2 s
+                info = None
+                width = height = None
+                quality = None
+                for attempt in range(1, SCREENSHOT_MAX_ATTEMPTS + 1):
+                    try:
+                        info = driver.screenshot(image_path, window=window_handle) or {}
+                        if not image_path.is_file():
+                            raise ProcedureError(
+                                f"第 {step['index']:02d} 步没有生成截图文件: {image_path}"
+                            )
+                        width, height = png_dimensions(image_path)
+                        quality = _screenshot_quality(image_path)
+                        if quality is not None and quality["usable"] is False:
+                            raise StepFailed(
+                                f"第 {step['index']:02d} 步截图不可用：{quality['message']}；"
+                                "全黑或全同色的截图不能当成成功结果"
+                            )
+                        info["screenshot_attempts"] = attempt
+                        break
+                    except DriverError as exc:
+                        if attempt >= SCREENSHOT_MAX_ATTEMPTS:
+                            raise
+                        log(
+                            f"[{step['index']:02d}] 截图不合格（第 {attempt} 次）：{exc}；"
+                            f"{SCREENSHOT_RETRY_WAIT:g} 秒后重试"
+                        )
+                        driver.wait(SCREENSHOT_RETRY_WAIT)
                 if info.get("within_screen") is False:
                     raise StepFailed(
                         f"第 {step['index']:02d} 步截图越界：窗口矩形超出屏幕范围"
                         f"（screen={info.get('screen')}）"
-                    )
-                if quality is not None and quality["usable"] is False:
-                    # 全黑、全同色、尺寸异常、PNG 读不回的截图不能当成功结果
-                    raise StepFailed(
-                        f"第 {step['index']:02d} 步截图不可用：{quality['message']}；"
-                        "全黑或全同色的截图不能当成成功结果"
                     )
                 shot_sha = hashlib.sha256(image_path.read_bytes()).hexdigest()
                 if previous_sha == shot_sha:
@@ -1049,6 +1115,7 @@ def run_procedure(
                     "sha256": shot_sha,
                     "backend": info.get("backend"),
                     "attempts": info.get("attempts"),
+                    "screenshot_attempts": info.get("screenshot_attempts"),
                     "title": info.get("title"),
                     "within_screen": info.get("within_screen"),
                     "usable": quality["usable"] if quality else None,
@@ -1109,6 +1176,7 @@ def run_procedure(
         "ok": manual["ok"],
         "failed_step": manual["failed_step"],
         "error": manual["error"],
+        "timed_out": bool(manual.get("timed_out")),
         "result_file": manual["result_file"],
         "manual": str(output_dir / "manual.json"),
         "markdown": str(output_dir / "manual.md"),
@@ -1123,7 +1191,28 @@ def run_procedure(
 # ---------------------------------------------------------------------------
 
 
-def command_vensim_info(edition_override=None, exe=None) -> int:
+def _emit_json(payload: dict, out_json: str | Path | None = None) -> None:
+    """stdout 只写一个 JSON 对象；给了 --out-json 时同时落盘（同一份内容）。"""
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    if out_json:
+        target = Path(out_json)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(target, (text + "\n").encode("utf-8"), overwrite=True)
+    print(text)
+
+
+def _stderr_logger(quiet: bool):
+    """进度日志一律进 stderr（--quiet 时不打），stdout 只留给 JSON。"""
+    if quiet:
+        return lambda *_args, **_kwargs: None
+
+    def _log(message: str) -> None:
+        print(message, file=sys.stderr)
+
+    return _log
+
+
+def command_vensim_info(edition_override=None, exe=None, out_json=None, quiet=False) -> int:
     info = detect_installed()
     try:
         edition, candidate = select_edition(info, edition_override, exe)
@@ -1133,7 +1222,7 @@ def command_vensim_info(edition_override=None, exe=None) -> int:
     report = format_info(info, edition, candidate)
     if edition_override:
         report["edition_source"] = "override"
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    _emit_json(report, out_json)
     return 0
 
 
@@ -1173,7 +1262,7 @@ def command_manual(args) -> int:
             "compatible": not problems,
             "problems": problems,
         }
-        print(json.dumps(report, ensure_ascii=False, indent=2))
+        _emit_json(report, getattr(args, "out_json", None))
         return 0 if not problems else 1
     if edition in ("unknown", "reader"):
         raise EditionError(
@@ -1195,11 +1284,15 @@ def command_manual(args) -> int:
             edition=edition,
             candidate=candidate,
             exe=exe,
+            log=_stderr_logger(bool(getattr(args, "quiet", False))),
+            total_timeout=float(getattr(args, "timeout", 300.0) or 0) or None,
         )
     finally:
         driver.close()
-    print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 0 if report.get("ok", True) else 1
+    _emit_json(report, getattr(args, "out_json", None))
+    if report.get("ok", True):
+        return 0
+    return 5 if report.get("timed_out") else 1
 
 
 def command_capture(args) -> int:
@@ -1235,7 +1328,7 @@ def command_capture(args) -> int:
             raise ProcedureError("截图尺寸与驱动报告不一致")
     finally:
         driver.close()
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    _emit_json(report, getattr(args, "out_json", None))
     return 0
 
 
@@ -1279,7 +1372,7 @@ def selftest_procedure() -> dict:
                         "type": "dismiss",
                         "button": "No",
                         "window": ".*",
-                        "timeout": 20,
+                        "timeout": 0.5,
                         "optional": True,
                     },
                     "instruction": "每次启动弹出「Check for updates」对话框（问题句 + Yes/No 按钮），点 No。",
@@ -1292,7 +1385,7 @@ def selftest_procedure() -> dict:
                         "type": "dismiss",
                         "button": "Close",
                         "window": ".*",
-                        "timeout": 20,
+                        "timeout": 0.5,
                         "optional": True,
                     },
                     "instruction": "在「Vensim Splash」About 窗口点 Close（窗口里有版本、序列号和功能图标）。",
@@ -1305,7 +1398,7 @@ def selftest_procedure() -> dict:
                         "type": "dismiss",
                         "button": "No",
                         "window": ".*",
-                        "timeout": 3,
+                        "timeout": 0.5,
                         "optional": True,
                     },
                     "instruction": "模型目录有 *.3vmfx 自动备份时 Vensim 会问是否打开备份，选 No；没有该提示时跳过（该步不截图）。",
@@ -1338,7 +1431,7 @@ def selftest_procedure() -> dict:
                         "type": "dismiss",
                         "button": "OK",
                         "window": ".*",
-                        "timeout": 8,
+                        "timeout": 0.5,
                         "optional": True,
                     },
                     "instruction": "结果对话框点 OK（按钮文字匹配，不会误点 Static 文本）。",
@@ -1358,7 +1451,7 @@ def selftest_procedure() -> dict:
                         "type": "dismiss",
                         "button": "OK",
                         "window": ".*",
-                        "timeout": 8,
+                        "timeout": 0.5,
                         "optional": True,
                     },
                     "instruction": "结果对话框点 OK。",
@@ -1411,6 +1504,8 @@ def command_selftest(args) -> int:
     checks = []
     error = None
     report = None
+    manual_doc = None
+    progress = _stderr_logger(bool(getattr(args, "quiet", False)))
     try:
         report = run_procedure(
             procedure,
@@ -1421,7 +1516,18 @@ def command_selftest(args) -> int:
             edition=edition,
             candidate=candidate,
             exe=exe,
+            log=progress,
+            total_timeout=float(getattr(args, "timeout", 300.0) or 0) or None,
         )
+        manual_doc = json.loads(Path(report["manual"]).read_text(encoding="utf-8"))
+        for step in manual_doc["steps"]:
+            checks.append(
+                {
+                    "name": f"step {step['index']:02d} {step['title']}",
+                    "status": "PASS" if step["status"] == "ok" else "FAIL",
+                    "detail": step.get("action_text") or step.get("error") or "",
+                }
+            )
         for step in report["screenshots"]:
             usable = step["usable"]
             # 真实截图链路（WindowsDriver）必须有 Pillow，usable 不会是 None；
@@ -1437,16 +1543,6 @@ def command_selftest(args) -> int:
                     ),
                 }
             )
-        manual_doc = json.loads(Path(report["manual"]).read_text(encoding="utf-8"))
-        for step in manual_doc["steps"]:
-            if step["action"]["type"] in {"launch", "run_simulation", "quit"}:
-                checks.append(
-                    {
-                        "name": f"step {step['index']:02d} {step['title']}",
-                        "status": "PASS" if step["status"] == "ok" else "FAIL",
-                        "detail": step.get("action_text") or step.get("error") or "",
-                    }
-                )
     except Exception as exc:  # noqa: BLE001 - 自检要把失败原因原样报告给用户
         error = f"{type(exc).__name__}: {exc}"
     finally:
@@ -1455,10 +1551,15 @@ def command_selftest(args) -> int:
     result_file = report.get("result_file") if report else None
     if report is not None and not report.get("ok", False):
         error = error or f"{report.get('error')}"
+    steps_total = len(manual_doc["steps"]) if manual_doc else 0
+    steps_passed = (
+        sum(1 for item in manual_doc["steps"] if item["status"] == "ok") if manual_doc else 0
+    )
     passed = (
         error is None
         and report is not None
         and report.get("ok", False)
+        and not report.get("timed_out")
         and bool(result_file)
         and bool(checks)
         and all(item["status"] == "PASS" for item in checks)
@@ -1471,6 +1572,14 @@ def command_selftest(args) -> int:
         "exe": exe,
         "output_dir": str(args.output_dir),
         "result_file": result_file,
+        "timed_out": bool(report.get("timed_out")) if report else False,
+        "summary": {
+            "steps_total": steps_total,
+            "steps_passed": steps_passed,
+            "screenshots": len(report["screenshots"]) if report else 0,
+            "checks_passed": sum(1 for item in checks if item["status"] == "PASS"),
+            "checks_total": len(checks),
+        },
         "checks": checks,
         "model": str(work_model),
     }
@@ -1480,12 +1589,16 @@ def command_selftest(args) -> int:
             (json.dumps(selftest, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
             overwrite=True,
         )
-    print(json.dumps(selftest, ensure_ascii=False, indent=2))
-    for item in checks:
-        print(f"[{item['status']}] {item['name']}: {item['detail']}")
+    # stdout 只输出这一个 JSON 对象（可直接 json.loads）；人类可读的明细走 stderr
+    _emit_json(selftest, getattr(args, "out_json", None))
+    if not getattr(args, "quiet", False):
+        for item in checks:
+            print(f"[{item['status']}] {item['name']}: {item['detail']}", file=sys.stderr)
     if error:
         print(f"[FAIL] {error}", file=sys.stderr)
-    return 0 if passed else 1
+    if passed:
+        return 0
+    return 5 if selftest["timed_out"] else 1
 
 
 def main_info(argv=None) -> int:
@@ -1495,8 +1608,10 @@ def main_info(argv=None) -> int:
     )
     parser.add_argument("--edition", choices=["ple", "ple+", "pro", "dss", "reader"])
     parser.add_argument("--vensim-exe", help="指定 Vensim 可执行文件路径")
+    parser.add_argument("--out-json", help="把同一份 JSON 同时写到该文件")
+    parser.add_argument("--quiet", action="store_true", help="只保留 stdout 的 JSON")
     args = parser.parse_args(argv)
-    return command_vensim_info(args.edition, args.vensim_exe)
+    return command_vensim_info(args.edition, args.vensim_exe, args.out_json, args.quiet)
 
 
 def main_capture(argv=None) -> int:
@@ -1507,7 +1622,9 @@ def main_capture(argv=None) -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--window", default="Vensim", help="窗口标题正则，默认 Vensim")
     parser.add_argument("--timeout", type=float, default=10.0)
-    return command_capture(parser.parse_args(argv))
+    parser.add_argument("--out-json", help="把同一份 JSON 同时写到该文件")
+    args = parser.parse_args(argv)
+    return command_capture(args)
 
 
 def main_manual(argv=None) -> int:
@@ -1520,6 +1637,16 @@ def main_manual(argv=None) -> int:
     parser.add_argument("--model", help="覆盖过程文件里的 model 路径")
     parser.add_argument("--edition", choices=["ple", "ple+", "pro", "dss", "reader"])
     parser.add_argument("--vensim-exe", help="Vensim 可执行文件路径")
+    parser.add_argument("--out-json", help="把同一份 JSON 同时写到该文件")
+    parser.add_argument(
+        "--quiet", action="store_true", help="不输出进度日志（只留 stdout 的 JSON）"
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=300.0,
+        help="整个过程的超时（秒），默认 300；超时退出码 5",
+    )
     parser.add_argument(
         "--check", action="store_true", help="只做格式和版本门控校验，不启动 Vensim"
     )
@@ -1537,6 +1664,16 @@ def main_selftest(argv=None) -> int:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--edition", choices=["ple", "ple+", "pro", "dss", "reader"])
     parser.add_argument("--vensim-exe", help="Vensim 可执行文件路径")
+    parser.add_argument("--out-json", help="把结果 JSON 同时写到该文件")
+    parser.add_argument(
+        "--quiet", action="store_true", help="不输出进度与明细（只留 stdout 的 JSON）"
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=300.0,
+        help="整体超时（秒），默认 300；超时退出码 5",
+    )
     return command_selftest(parser.parse_args(argv))
 
 

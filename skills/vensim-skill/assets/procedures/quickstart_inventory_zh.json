@@ -18,21 +18,21 @@
     {
       "id": "dismiss_updates",
       "title": "关闭更新检查提示",
-      "action": {"type": "dismiss", "button": "No", "window": ".*", "timeout": 20, "optional": true},
+      "action": {"type": "dismiss", "button": "No", "window": ".*", "timeout": 0.5, "optional": true},
       "instruction": "「Check for updates」对话框（Static 问题句 + Yes/No 按钮）点 No。",
       "expect": "更新检查提示消失。"
     },
     {
       "id": "dismiss_about",
       "title": "关闭 About 窗口",
-      "action": {"type": "dismiss", "button": "Close", "window": ".*", "timeout": 20, "optional": true},
+      "action": {"type": "dismiss", "button": "Close", "window": ".*", "timeout": 0.5, "optional": true},
       "instruction": "「Vensim Splash」About 窗口可核对版本（Version 11.1.0、Serial 9999、Academic Use Only）与功能图标，然后点 Close。",
       "expect": "About 关闭。"
     },
     {
       "id": "dismiss_autosave",
       "title": "处理自动备份提示（如有）",
-      "action": {"type": "dismiss", "button": "No", "window": ".*", "timeout": 3, "optional": true},
+      "action": {"type": "dismiss", "button": "No", "window": ".*", "timeout": 0.5, "optional": true},
       "instruction": "模型目录存在 *.3vmfx 自动备份时 Vensim 会问是否打开备份，选 No；没有该提示时跳过（该步不截图）。",
       "expect": "无自动备份提示，或已选 No。"
     },
@@ -54,7 +54,7 @@
     {
       "id": "dismiss_check",
       "title": "关闭 Check Model 结果框",
-      "action": {"type": "dismiss", "button": "OK", "window": ".*", "timeout": 8, "optional": true},
+      "action": {"type": "dismiss", "button": "OK", "window": ".*", "timeout": 0.5, "optional": true},
       "instruction": "结果对话框点 OK（只匹配 Button 控件，不会点到 Static 文本）。",
       "expect": "结果框关闭。"
     },
@@ -68,7 +68,7 @@
     {
       "id": "dismiss_units",
       "title": "关闭 Units Check 结果框",
-      "action": {"type": "dismiss", "button": "OK", "window": ".*", "timeout": 8, "optional": true},
+      "action": {"type": "dismiss", "button": "OK", "window": ".*", "timeout": 0.5, "optional": true},
       "instruction": "结果对话框点 OK。",
       "expect": "结果框关闭。"
     },

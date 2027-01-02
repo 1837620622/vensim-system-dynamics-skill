@@ -2,7 +2,7 @@
 
 [![Validate skill](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml/badge.svg)](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml)
 [![Release](https://img.shields.io/github/v/release/1837620622/vensim-system-dynamics-skill)](https://github.com/1837620622/vensim-system-dynamics-skill/releases/latest)
-![Version](https://img.shields.io/badge/version-2.11.2-2f6f9f)
+![Version](https://img.shields.io/badge/version-2.12.0-2f6f9f)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)
 ![License](https://img.shields.io/badge/license-source--available%20%7C%20commercial%20paid-8a8a8a)
 
@@ -276,6 +276,21 @@ cd vensim-system-dynamics-skill/skills/vensim-skill
 - 版本门控：DSS 专属动作（命令脚本）在 PLE/PLE+/Professional 上直接报错并列出官方依据；`.cin` 变更文件与独立 `.vgd` 图集的版本限制同样按官方文档提示。快速上手与自检过程只用键盘/工具步骤，PLE 可直接用。
 - 边界（已核实范围）：已在 Wine 11.23 下的真实 Vensim PLE 11.1.0 x64 验证了 About/登记、命令行打开中文模型、Ctrl+T/U/R、Causes Strip、图窗口 Ctrl+S 存 PNG 与启动对话框；真实 Windows 桌面尚未验证，仓库 CI 用假驱动（FakeDriver）验证编排、门控、截图判定与手册组装。首次在真机使用请先跑 `vensim-selftest`。可选的真机冒烟脚本是 `tools/ci_smoke_windows.py`，见 [docs/SMOKE_WINDOWS.md](docs/SMOKE_WINDOWS.md)；仓库 `.github/workflows/` 目前只有 `validate.yml`，该 workflow 文件尚未入库，需维护者在 GitHub 网页手动添加。
 
+### 跨架构运行时（x86_64 / ARM64）与 Personal Agent 部署
+
+Linux 无头环境跑真机路径：**x86_64 用原生 Wine 11.x**（实测 Wine 11.23 + Vensim PLE 11.1.0：`vensim-selftest` 11/11、墙钟 **11.9 s**，v2.11.2 为 48.5 s，4.1×）；**ARM64 用 Hangover 12.0-rc3（Debian 12 / Ubuntu 22.04 / 25.10 用 11.16）+ FEX 2612.1**，回落链 Box64EC → Linux Box64 0.4.6 → qemu-x86_64（ARM64 未在 ARM64 宿主实跑，如实标注）；Windows 直接用 `skill.cmd`。
+
+```bash
+./skill.sh runtime probe            # 架构/页大小/ntsync/显示/Wine/模拟器 DLL + 推荐方案与回落链（JSON）
+./skill.sh runtime install-plan     # BYO 安装清单：官方 URL、大小、SHA-256、校验命令（JSON，不下载）
+./skill.sh runtime check            # Xvfb + wineserver -p + Wine + Windows Python + vensim-info 冒烟（JSON）
+runtime/wine-run.sh vensim-selftest --output-dir 'Z:\out\selftest' --edition ple --quiet
+```
+
+- `runtime/wine-run.sh`：免 root，自建 Xvfb 显示号、`wineserver -p` 常驻复用、每 prefix 一把 `flock`、`WINEDEBUG=-all`、`WINEDLLOVERRIDES=mscoree,mshtml=`、`PYTHONUTF8=1`，退出只清自己的 PID；ARM64 默认 FEX，崩溃自动记录并回落 Box64EC。
+- `runtime/manifest.json` 只记官方下载 URL、字节数与 SHA-256（Hangover 12.0-rc3 / 11.16、Box64 0.4.6、FEX 2612.1、Vensim PLE 11.1.0 安装器），仓库不带任何闭源二进制/安装器/微软字体/第三方 DLL。
+- **调用契约**：`vensim-info` / `capture` / `manual` / `vensim-selftest` / `runtime` 的 stdout 是单一 JSON 对象（日志与 `[PASS]` 明细走 stderr），支持 `--out-json`、`--quiet`、`manual|selftest --timeout`；统一退出码 0 成功 / 1 失败 / 2 用法 / 3 无 Vensim 或门控 / 4 运行时不可用 / 5 超时 / 130 中断。MCP / Claude Code / Codex 包装示例、容器约束、golden prefix、排障表见 [RUNTIME_WINE.md](skills/vensim-skill/references/RUNTIME_WINE.md) 与 [DEPLOY_PERSONAL_AGENT.md](docs/DEPLOY_PERSONAL_AGENT.md)。
+
 ## 排版规则
 
 | 模式 | 做什么 |
@@ -316,9 +331,10 @@ skills/vensim-skill/
 ├── assets/procedures/    真机操作过程 JSON（自检、快速上手）
 ├── assets/reference_models/  7 个教材模型及其许可证
 ├── assets/fonts/         内置思源黑体（SIL OFL 1.1）与许可、来源清单
+├── runtime/              跨架构运行时：probe.py、manifest.json、wine-run.sh
 └── requirements/         可选依赖与版本下限
 tests/                    回归测试
-docs/                     开发说明与 README 图片
+docs/                     开发说明、Personal Agent 部署指南与 README 图片
 ```
 
 ## 已知边界

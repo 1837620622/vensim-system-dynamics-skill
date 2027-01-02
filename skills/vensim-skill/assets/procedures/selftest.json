@@ -29,7 +29,7 @@
         "type": "dismiss",
         "button": "No",
         "window": ".*",
-        "timeout": 20,
+        "timeout": 0.5,
         "optional": true
       },
       "instruction": "每次启动弹出「Check for updates」对话框（问题句 + Yes/No 按钮），点 No。",
@@ -43,7 +43,7 @@
         "type": "dismiss",
         "button": "Close",
         "window": ".*",
-        "timeout": 20,
+        "timeout": 0.5,
         "optional": true
       },
       "instruction": "在「Vensim Splash」About 窗口点 Close（窗口里有版本、序列号和功能图标）。",
@@ -57,7 +57,7 @@
         "type": "dismiss",
         "button": "No",
         "window": ".*",
-        "timeout": 3,
+        "timeout": 0.5,
         "optional": true
       },
       "instruction": "模型目录有 *.3vmfx 自动备份时 Vensim 会问是否打开备份，选 No；没有该提示时跳过（该步不截图）。",
@@ -96,7 +96,7 @@
         "type": "dismiss",
         "button": "OK",
         "window": ".*",
-        "timeout": 8,
+        "timeout": 0.5,
         "optional": true
       },
       "instruction": "结果对话框点 OK（按钮文字匹配，不会误点 Static 文本）。",
@@ -121,7 +121,7 @@
         "type": "dismiss",
         "button": "OK",
         "window": ".*",
-        "timeout": 8,
+        "timeout": 0.5,
         "optional": true
       },
       "instruction": "结果对话框点 OK。",

@@ -2,7 +2,7 @@
 
 [![Validate skill](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml/badge.svg)](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml)
 [![Release](https://img.shields.io/github/v/release/1837620622/vensim-system-dynamics-skill)](https://github.com/1837620622/vensim-system-dynamics-skill/releases/latest)
-![Version](https://img.shields.io/badge/version-2.11.2-2f6f9f)
+![Version](https://img.shields.io/badge/version-2.12.0-2f6f9f)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)
 ![License](https://img.shields.io/badge/license-source--available%20%7C%20commercial%20paid-8a8a8a)
 
@@ -276,6 +276,21 @@ Requires a local Vensim install (PLE, PLE+, Professional or DSS). `vensim-info` 
 - Edition gating: DSS-only actions (command scripts) fail on PLE/PLE+/Professional with the official source quoted; `.cin` changes files and standalone `.vgd` graphsets carry the same official edition limits. Bundled quick-start and self-test procedures use only keyboard/tool actions and run on PLE.
 - Verified scope: real Vensim PLE 11.1.0 x64 under Wine 11.23 was used to verify About/registration, opening a Chinese model from the command line, Ctrl+T/U/R, Causes Strip, saving the graph window as PNG with Ctrl+S and the startup dialogs; a real Windows desktop has not been verified yet, and repository CI uses a fake driver to verify orchestration, gating, screenshot checks and manual assembly. Run `vensim-selftest` first on a real machine. The optional real-Vensim smoke script `tools/ci_smoke_windows.py` is described in [docs/SMOKE_WINDOWS.md](docs/SMOKE_WINDOWS.md) (Chinese); `.github/workflows/` currently contains only `validate.yml`, and the smoke workflow file is not in the repository yet — a maintainer must add it in the GitHub web UI.
 
+### Cross-architecture runtime (x86_64 / ARM64) and Personal Agent deployment
+
+Headless Linux: **x86_64 uses native Wine 11.x** (measured with Wine 11.23 + Vensim PLE 11.1.0: `vensim-selftest` 11/11, **11.9 s** wall clock, 4.1× faster than v2.11.2's 48.5 s); **ARM64 uses Hangover 12.0-rc3 (or 11.16 for Debian 12 / Ubuntu 22.04 / 25.10) + FEX 2612.1**, with fallbacks Box64EC → Linux Box64 0.4.6 → qemu-x86_64 (not run on an ARM64 host here — stated honestly); Windows uses `skill.cmd` directly.
+
+```bash
+./skill.sh runtime probe            # arch/pagesize/ntsync/display/Wine/emulator DLLs + recommendation and fallback chain (JSON)
+./skill.sh runtime install-plan     # BYO plan: official URLs, sizes, SHA-256 and verify commands (JSON; downloads nothing)
+./skill.sh runtime check            # Xvfb + wineserver -p + Wine + Windows Python + vensim-info smoke (JSON)
+runtime/wine-run.sh vensim-selftest --output-dir 'Z:\out\selftest' --edition ple --quiet
+```
+
+- `runtime/wine-run.sh`: no root; starts its own Xvfb display, keeps `wineserver -p` resident, takes a per-prefix `flock`, sets `WINEDEBUG=-all`, `WINEDLLOVERRIDES=mscoree,mshtml=`, `PYTHONUTF8=1`, and cleans up only its own PIDs; on ARM64 it defaults to FEX and records a fallback to Box64EC on a crash.
+- `runtime/manifest.json` only records official download URLs, sizes and SHA-256 (Hangover 12.0-rc3 / 11.16, Box64 0.4.6, FEX 2612.1, the Vensim PLE 11.1.0 installer); the repository ships no closed-source binaries, installers, Microsoft fonts or third-party DLLs.
+- **Call contract**: `vensim-info` / `capture` / `manual` / `vensim-selftest` / `runtime` print a single JSON object on stdout (logs and `[PASS]` lines go to stderr), with `--out-json`, `--quiet` and `manual|selftest --timeout`; unified exit codes 0 success / 1 failure / 2 usage / 3 no Vensim or edition gate / 4 runtime unavailable / 5 timeout / 130 interrupt. MCP / Claude Code / Codex wrappers, container limits, golden prefix and troubleshooting are in [RUNTIME_WINE.md](skills/vensim-skill/references/RUNTIME_WINE.md) and [DEPLOY_PERSONAL_AGENT.md](docs/DEPLOY_PERSONAL_AGENT.md) (both Chinese).
+
 ## Layout rules
 
 | Mode | Behaviour |
@@ -316,9 +331,10 @@ skills/vensim-skill/
 ├── assets/procedures/    desktop procedure JSON (self-test, quick start)
 ├── assets/reference_models/  seven textbook models and their licences
 ├── assets/fonts/         bundled Source Han Sans SC (SIL OFL 1.1), licence and provenance
+├── runtime/              cross-architecture runtime: probe.py, manifest.json, wine-run.sh
 └── requirements/         optional dependencies and version floors
 tests/                    regression tests
-docs/                     development notes and README images
+docs/                     development notes, Personal Agent deployment guide and README images
 ```
 
 ## Known limits

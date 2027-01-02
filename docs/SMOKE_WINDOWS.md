@@ -48,6 +48,13 @@
 3. 产物 `smoke-artifacts/` 包含：`smoke_report.json`、`manual.md`、`manual.html`、`manual.json`、
    `selftest_report.json`、`images/NN_*.png`。
 
+## v2.12.0 起的新接口（无头 Wine / Personal Agent）
+
+- `skill.sh runtime probe|check|install-plan`：体检 JSON、`Xvfb + wineserver -p + Wine + Windows Python + vensim-info` 冒烟 JSON、BYO 安装清单（只打印官方 URL/大小/SHA-256）。
+- `runtime/wine-run.sh <skill 命令>`：免 root 包好 Xvfb 显示号、`wineserver -p`、`flock`、`WINEDEBUG=-all`、`WINEDLLOVERRIDES=mscoree,mshtml=`、`PYTHONUTF8=1`（x86_64 实测；ARM64 默认 FEX + Box64EC 回落，未在 ARM64 实跑）。
+- `vensim-info` / `capture` / `manual` / `vensim-selftest` 的 stdout 是单一 JSON 对象（进度与 `[PASS]` 明细走 stderr），支持 `--out-json`、`--quiet`、`manual|selftest --timeout`；统一退出码 0/1/2/3/4/5/130（见 `references/RUNTIME_WINE.md` §7）。
+- `vensim-selftest` 从事件驱动 `wait_ready()` 起步，可选对话框超时 ≤0.5 s，截图惰性后端 + 质量不足重试：本实测环境（Wine 11.23 + Vensim PLE 11.1.0）从 48.5 s 降到 **11.9 s**，11/11 步 PASS；`dismiss_dialog` 只认对话框不点主窗口，点完复核消失。
+
 ## 已核实的真机事实（2027-01-01，Wine 11.23 便携前缀内真实 Vensim PLE 11.1.0 x64）
 
 真实 Windows 桌面环境尚未验证；以下是在 Wine 下实测得到的，写入驱动/过程/文档供对照：

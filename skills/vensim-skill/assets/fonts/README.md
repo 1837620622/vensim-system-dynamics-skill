@@ -32,7 +32,7 @@ Regular 已占 16.5 MB；再内置 Bold（`SourceHanSansSC-Bold.otf` 16,963,428 
 ## 体积代价
 
 - 仓库工作区：`SourceHanSansSC-Regular.otf` 16,529,832 字节 + 许可与说明约 5 KB；
-- 打包产物 `vensim-skill-v2.11.2.zip`：字体 deflate 后 13,733,951 字节，zip 共 82 个成员、约 14.1 MB（2.10.0 为 371,459 字节，约 +13.75 MB）；
+- 打包产物 `vensim-skill-v2.12.0.zip`：字体 deflate 后 13,733,951 字节，zip 共 87 个成员、约 14.1 MB（2.10.0 为 371,459 字节，约 +13.75 MB）；
 - `tools/package_release.py` 自动收录 `skills/vensim-skill/` 下的全部文件，字体随 zip 一起分发；
   `.gitattributes` 将 `*.otf` 标为二进制，避免跨平台换行改写。
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
+import os
 import re
 import subprocess  # nosec B404 # 启动本机 Vensim 进程
 import sys
@@ -21,6 +22,112 @@ import time
 from pathlib import Path
 
 _WINFUNCTYPE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
+
+DEFAULT_DRIVE_SETTLE = 0.25
+DRIVE_SETTLE_ENV = "VENSIM_SKILL_DRIVE_SETTLE"
+# Vensim 已知对话框标题（Wine 11.23 + Vensim PLE 11.1.0 实测 + 官方菜单名）
+DIALOG_TITLE_HINTS = re.compile(
+    r"check for updates|vensim splash|about vensim|question from vensim|"
+    r"message from vensim|units checking|name of model|save graph",
+    re.IGNORECASE,
+)
+# 主窗口标题形如「Vensim® PLE 11.1.0 : inventory_zh.mdl : Workbench Variable : Time」
+MAIN_WINDOW_TITLE = re.compile(r"workbench variable|^vensim[^:]*:.*:", re.IGNORECASE)
+STANDARD_DIALOG_CLASS = "#32770"
+
+
+def default_drive_settle() -> float:
+    """驱动层动作后的固定等待（秒）：环境变量 VENSIM_SKILL_DRIVE_SETTLE 可覆盖，默认 0.25。"""
+    raw = os.environ.get(DRIVE_SETTLE_ENV, "").strip()
+    if raw:
+        try:
+            value = float(raw)
+        except ValueError:
+            return DEFAULT_DRIVE_SETTLE
+        if 0.0 <= value <= 5.0:
+            return value
+    return DEFAULT_DRIVE_SETTLE
+
+
+def is_main_window_title(title: str) -> bool:
+    """主窗口（含 Workbench Variable，或 Vensim … : … 冒号标题）绝不能当成对话框。"""
+    text = (title or "").strip()
+    if not text:
+        return False
+    if text.lower() == "vensim":
+        return True
+    return bool(MAIN_WINDOW_TITLE.search(text))
+
+
+def startup_dialog_action(title: str, texts: str = "") -> tuple[str, str] | None:
+    """启动类对话框 → (按钮文字, 类别)；不是启动类对话框返回 None。
+
+    更新检查点 No，Splash/About 点 Close；「Question from Vensim」若询问是否覆盖已有结果点 Yes，
+    其余（自动备份询问）点 No。仅靠标题/文本判断，不触碰主窗口。
+    """
+    lower = (title or "").lower()
+    if "check for updates" in lower or "update" in lower and "vensim" in lower:
+        return "No", "updates"
+    if "vensim splash" in lower or "about vensim" in lower:
+        return "Close", "splash"
+    if "question from vensim" in lower:
+        joined = (texts or "").lower()
+        if "overwrite" in joined or "replace" in joined:
+            return "Yes", "overwrite"
+        return "No", "autosave"
+    return None
+
+
+def classify_image(payload, tolerance: int = 3) -> dict:
+    """判定一张 PIL 图像能否当作成功截图；返回 {ok, reason, width, height, ...}。"""
+    gray = payload.convert("L")
+    low, high = gray.getextrema()
+    width, height = payload.size
+    base = {"width": width, "height": height}
+    if width < 32 or height < 32 or width > 30000 or height > 30000:
+        return {"ok": False, "reason": f"图像尺寸不合理（{width}×{height}）", **base}
+    if low == high:
+        return {
+            "ok": False,
+            "reason": f"图像全同色（灰度 {low}，{width}×{height}）",
+            **base,
+        }
+    if high - low <= tolerance and high <= 8:
+        return {
+            "ok": False,
+            "reason": f"图像接近全黑（灰度 {low}–{high}，{width}×{height}）",
+            **base,
+        }
+    # 半成品窗口/被模态框遮住的目标窗口会出现大片黑色：黑像素占比 > 50% 判不可用
+    histogram = gray.histogram()
+    total = width * height
+    black_pixels = sum(histogram[:24])  # 灰度 0–23 视为黑
+    black_fraction = black_pixels / total if total else 1.0
+    unique_colors = sum(1 for count in histogram if count)
+    if black_fraction > 0.5:
+        return {
+            "ok": False,
+            "reason": (
+                f"黑像素占比 {black_fraction:.1%} 超过 50%"
+                f"（窗口可能未绘完或被模态框遮挡，{width}×{height}）"
+            ),
+            **base,
+        }
+    if unique_colors < 8:
+        return {
+            "ok": False,
+            "reason": f"灰度级只有 {unique_colors} 种（图像近乎空白，{width}×{height}）",
+            **base,
+        }
+    return {
+        "ok": True,
+        "reason": (
+            f"灰度 {low}–{high}，{unique_colors} 级，黑像素 {black_fraction:.1%}，{width}×{height}"
+        ),
+        "black_fraction": round(black_fraction, 4),
+        "unique_colors": unique_colors,
+        **base,
+    }
 
 
 class DriverError(RuntimeError):
@@ -76,83 +183,18 @@ def save_usable_image(candidates, path: Path, tolerance: int = 3) -> dict:
                 {"backend": backend, "ok": False, "reason": f"{type(payload).__name__}: {payload}"}
             )
             continue
-        gray = payload.convert("L")
-        low, high = gray.getextrema()
-        width, height = payload.size
-        if width < 32 or height < 32 or width > 30000 or height > 30000:
-            attempts.append(
-                {
-                    "backend": backend,
-                    "ok": False,
-                    "reason": f"图像尺寸不合理（{width}×{height}）",
-                }
-            )
-            continue
-        if low == high:
-            attempts.append(
-                {
-                    "backend": backend,
-                    "ok": False,
-                    "reason": f"图像全同色（灰度 {low}，{width}×{height}）",
-                }
-            )
-            continue
-        if high - low <= tolerance and high <= 8:
-            attempts.append(
-                {
-                    "backend": backend,
-                    "ok": False,
-                    "reason": f"图像接近全黑（灰度 {low}–{high}，{width}×{height}）",
-                }
-            )
-            continue
-        # 半成品窗口/被模态框遮住的目标窗口会出现大片黑色：黑像素占比 > 50% 判不可用
-        histogram = gray.histogram()
-        total = width * height
-        black_pixels = sum(histogram[:24])  # 灰度 0–23 视为黑
-        black_fraction = black_pixels / total if total else 1.0
-        unique_colors = sum(1 for count in histogram if count)
-        if black_fraction > 0.5:
-            attempts.append(
-                {
-                    "backend": backend,
-                    "ok": False,
-                    "reason": (
-                        f"黑像素占比 {black_fraction:.1%} 超过 50%"
-                        f"（窗口可能未绘完或被模态框遮挡，{width}×{height}）"
-                    ),
-                }
-            )
-            continue
-        if unique_colors < 8:
-            attempts.append(
-                {
-                    "backend": backend,
-                    "ok": False,
-                    "reason": f"灰度级只有 {unique_colors} 种（图像近乎空白，{width}×{height}）",
-                }
-            )
+        verdict = classify_image(payload, tolerance=tolerance)
+        attempts.append({"backend": backend, "ok": verdict["ok"], "reason": verdict["reason"]})
+        if not verdict["ok"]:
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
         payload.save(path, format="PNG")
-        attempts.append(
-            {
-                "backend": backend,
-                "ok": True,
-                "reason": (
-                    f"灰度 {low}–{high}，{unique_colors} 级，"
-                    f"黑像素 {black_fraction:.1%}，{width}×{height}"
-                ),
-                "black_fraction": round(black_fraction, 4),
-                "unique_colors": unique_colors,
-            }
-        )
         return {
             "backend": backend,
-            "width": width,
-            "height": height,
-            "black_fraction": round(black_fraction, 4),
-            "unique_colors": unique_colors,
+            "width": verdict["width"],
+            "height": verdict["height"],
+            "black_fraction": verdict["black_fraction"],
+            "unique_colors": verdict["unique_colors"],
             "attempts": attempts,
         }
     raise DriverError(
@@ -188,11 +230,20 @@ class BaseDriver:
         raise NotImplementedError
 
     def dismiss_dialog(self, button_label: str, window_pattern=None, timeout: float = 10.0):
-        """等待标题匹配 window_pattern（None 表示任意窗口）且含指定按钮的对话框并点击它。
+        """等待标题匹配 window_pattern 的对话框（None 表示任意对话框）并点击指定按钮。
 
-        返回 {"hwnd", "title", "button"}；超时未出现返回 None。
+        只认对话框（标准对话框类 #32770 或已知对话框标题），绝不点主窗口；点击后必须验证
+        对话框确实消失。返回 {"hwnd", "title", "button", "dismissed"}（dismissed=False 表示点击后
+        窗口仍在，属于失败）；超时未出现返回 None。
         """
         raise NotImplementedError
+
+    def wait_ready(self, model_name: str | None = None, timeout: float = 30.0) -> dict:
+        """事件驱动等待 Vensim 主窗口就绪：顺手处理启动对话框，主窗含 Workbench Variable 即返回。
+
+        真实驱动覆盖为轮询实现；默认实现返回未就绪，供假驱动沿用旧流程。
+        """
+        return {"main_hwnd": None, "title": "", "dismissed": [], "elapsed": 0.0}
 
     def click_at(self, x: int, y: int) -> None:  # pragma: no cover
         """在屏幕坐标 (x, y) 处单击左键（用于工具栏按钮等没有文字按钮的界面）。"""
@@ -270,13 +321,15 @@ class WindowsDriver(BaseDriver):
 
     platform_note = "Windows 真机窗口驱动（ctypes user32/gdi32 + Pillow）"
 
-    def __init__(self, settle_seconds: float = 0.6):
+    def __init__(self, settle_seconds: float | None = None):
         if os_name() != "nt":
             raise DriverUnavailable(
                 f"真实 Vensim 窗口驱动只支持 Windows（当前平台 {sys.platform}）；"
                 "本机只能做 --check 静态校验或用 --edition 查看门控结果"
             )
-        self.settle_seconds = settle_seconds
+        self.settle_seconds = (
+            default_drive_settle() if settle_seconds is None else float(settle_seconds)
+        )
         self._process = None
         self._windows = {}  # hwnd -> title
         self._enable_dpi_awareness()
@@ -447,30 +500,163 @@ class WindowsDriver(BaseDriver):
                     return {"hwnd": hwnd, "title": title, "texts": self.child_texts(hwnd)}
             if time.monotonic() >= deadline:
                 return None
-            self.wait(0.25)
+            self.wait(0.1)
 
-    def dismiss_dialog(self, button_label: str, window_pattern=None, timeout: float = 10.0):
-        """扫描可见顶层窗口（按需过滤标题），找含 button_label 的按钮并 BM_CLICK。
+    def _window_visible(self, hwnd: int) -> bool:
+        """窗口是否仍然存在且可见（真驱动用 user32；测试假对象缺这两个接口时按可见处理）。"""
+        is_window = getattr(self.user32, "IsWindow", None)
+        is_visible = getattr(self.user32, "IsWindowVisible", None)
+        if callable(is_window) and not is_window(hwnd):
+            return False
+        if callable(is_visible) and not is_visible(hwnd):
+            return False
+        return True
 
-        每次启动 Vensim 会弹「更新检查 Yes/No」与「About Close」，打开带 *.3vmfx 的模型还会弹自动备份询问；
-        对话框标题随版本/语言变化，所以默认扫描所有可见窗口，只按按钮文字识别。
+    def _wait_window_gone(self, hwnd: int, timeout: float = 0.5) -> bool:
+        deadline = time.monotonic() + max(0.0, timeout)
+        while True:
+            if not self._window_visible(hwnd):
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            self.wait(0.05)
+
+    def _dialog_class(self, hwnd: int) -> str:
+        try:
+            return self._window_class(hwnd) or ""
+        except Exception:  # noqa: BLE001 - 取不到类名时按标题判断
+            return ""
+
+    def _is_dialog_candidate(
+        self, hwnd: int, title: str, regex=None, allow_main: bool = False, explicit=None
+    ) -> bool:
+        """候选窗口必须是对话框：标准对话框类 #32770、已知对话框标题，或调用方给出的具体标题正则。
+
+        主窗口（含 Workbench Variable 或 Vensim … : … 冒号标题）一律排除，除非 allow_main=True；
+        标题通配（.*）不再把主窗口/模型子窗当成对话框。
         """
-        import re as _re
+        is_main = is_main_window_title(title)
+        if is_main and not allow_main:
+            return False
+        if regex is not None and not regex.search(title or ""):
+            return False
+        if is_main:  # allow_main=True 时调用方显式负责
+            return True
+        if self._dialog_class(hwnd) == STANDARD_DIALOG_CLASS:
+            return True
+        if DIALOG_TITLE_HINTS.search(title or ""):
+            return True
+        return bool(explicit)
 
-        regex = _re.compile(window_pattern, _re.IGNORECASE) if window_pattern else None
+    def _click_dialog_button(
+        self, hwnd: int, title: str, button_label: str, *, settle: bool = True
+    ):
+        """在对话框里点按钮并验证窗口消失；不存在按钮返回 None。"""
+        button = self._find_child_button(hwnd, button_label)
+        if button is None:
+            return None
+        self.user32.SendMessageW(button[0], 0x00F5, 0, 0)  # BM_CLICK
+        gone = self._wait_window_gone(hwnd, 0.5)
+        result = {
+            "hwnd": int(hwnd),
+            "title": title or "",
+            "button": button_label,
+            "dismissed": bool(gone),
+        }
+        if not gone:
+            result["reason"] = "点击按钮后对话框在 0.5 秒内仍未消失"
+        elif settle:
+            self.wait(min(self.settle_seconds, 0.25))
+        return result
+
+    def dismiss_dialog(
+        self,
+        button_label: str,
+        window_pattern=None,
+        timeout: float = 10.0,
+        *,
+        allow_main: bool = False,
+    ):
+        """在对话框窗口里找 button_label 按钮并 BM_CLICK，点击后验证对话框确实消失。
+
+        只认对话框（#32770 或已知对话框标题或调用方给出的具体标题正则），严格排除主窗口
+        （Warm2 实测：未弹 Splash 时旧实现把主窗口里的 Close 控件当 About 点掉并误报成功）。
+        allow_main=True 仅用于确有必要的调用方。返回 dict 的 dismissed=False 表示点击后窗口仍在。
+        """
+        regex = re.compile(window_pattern, re.IGNORECASE) if window_pattern else None
+        explicit = bool(regex is not None and str(window_pattern).strip() not in {".*", ".+", ".?"})
         deadline = time.monotonic() + max(0.0, timeout)
         while True:
             for hwnd, title in self.visible_windows():
-                if regex is not None and not regex.search(title or ""):
+                if not self._is_dialog_candidate(hwnd, title, regex, allow_main, explicit):
                     continue
-                button = self._find_child_button(hwnd, button_label)
-                if button is not None:
-                    self.user32.SendMessageW(button[0], 0x00F5, 0, 0)  # BM_CLICK
-                    self.wait(self.settle_seconds)
-                    return {"hwnd": hwnd, "title": title or "", "button": button_label}
+                result = self._click_dialog_button(hwnd, title, button_label)
+                if result is not None:
+                    return result
             if time.monotonic() >= deadline:
                 return None
-            self.wait(0.4)
+            self.wait(0.1)
+
+    def wait_ready(self, model_name: str | None = None, timeout: float = 30.0) -> dict:
+        """事件驱动等待 Vensim 主窗口就绪（替代旧版 20 s/20 s/3 s 固定空等）。
+
+        轮询 0.12 s：一旦看到启动类对话框（更新检查→No，Splash/About→Close，自动备份→No，
+        覆盖询问→Yes）就立即点掉并验证消失；看到主窗口标题含 Workbench Variable（给了
+        model_name 时还要含模型名）且没有启动类对话框挂着即返回。
+        返回 {"main_hwnd", "title", "dismissed": [...], "elapsed"}；超时抛 WindowNotFound。
+        """
+        started = time.monotonic()
+        deadline = started + max(0.0, timeout)
+        dismissed: list[dict] = []
+        wanted_model = (model_name or "").lower()
+        last_titles: list[str] = []
+        while True:
+            windows = self.visible_windows()
+            last_titles = [title for _, title in windows]
+            handled = False
+            pending_startup = []
+            for hwnd, title in windows:
+                if not self._is_dialog_candidate(hwnd, title):
+                    continue
+                texts = " ".join(self.child_texts(hwnd))
+                action = startup_dialog_action(title, texts)
+                if action is None:
+                    continue
+                pending_startup.append(title)
+                button, _kind = action
+                result = self._click_dialog_button(hwnd, title, button)
+                if result is None:
+                    continue
+                if result.get("dismissed"):
+                    dismissed.append(result)
+                    handled = True
+                else:
+                    pending_startup.append(f"{title}（点击 {button} 后未消失）")
+            main = None
+            if not handled and not pending_startup:
+                for hwnd, title in windows:
+                    lower = (title or "").lower()
+                    if not is_main_window_title(title) or "workbench variable" not in lower:
+                        continue
+                    if wanted_model and wanted_model not in lower:
+                        continue
+                    main = (hwnd, title)
+                    break
+            if main is not None:
+                return {
+                    "main_hwnd": int(main[0]),
+                    "title": main[1],
+                    "dismissed": dismissed,
+                    "elapsed": round(time.monotonic() - started, 3),
+                }
+            if time.monotonic() >= deadline:
+                preview = " | ".join(last_titles[:15]) or "（无）"
+                raise WindowNotFound(
+                    f"wait_ready 超时（{timeout:g} 秒）：主窗口未就绪（标题需含 Workbench Variable"
+                    + (f" 与模型名 {model_name}" if model_name else "")
+                    + f"）；当前可见窗口: {preview}"
+                )
+            self.wait(0.12)
 
     def click_at(self, x: int, y: int) -> None:
         """把鼠标移到屏幕坐标 (x, y) 并单击左键（Vensim 工具栏图标如 Causes Strip 没有文字按钮）。"""
@@ -523,7 +709,7 @@ class WindowsDriver(BaseDriver):
                     f"等待窗口匹配 /{pattern}/ 超时（{timeout:g} 秒）；"
                     f"当前可见窗口标题: {preview or '（无）'}"
                 )
-            self.wait(0.3)
+            self.wait(0.15)
 
     def wait_window(self, pattern: str, timeout: float = 30.0):
         hwnd = self.find_window(pattern, timeout)
@@ -702,10 +888,10 @@ class WindowsDriver(BaseDriver):
             self.user32.ReleaseDC(hwnd, hdc_window)
 
     def screenshot(self, path: Path, window=None) -> dict:
-        """截图并返回元数据：优先 PrintWindow(PW_RENDERFULLCONTENT)，其次 PrintWindow(0)、BitBlt。
+        """截图并返回元数据：按 PrintWindow(PW_RENDERFULLCONTENT) → PrintWindow(0) → BitBlt 惰性尝试。
 
-        每个候选都做像素判定（全黑/全同色即丢弃），全部不可用时抛 DriverError，不写出坏图。
-        返回值带 backend（实际使用的后端）与 attempts（每个候选的判定结果）。
+        逐个后端抓图并做像素判定（全黑/全同色/黑像素占比/灰度级/尺寸），第一张可用即停并写出 PNG；
+        全部不可用时抛 DriverError，不写出坏图。返回值带 backend、attempts。
         """
         import ctypes
         from ctypes import wintypes
@@ -734,7 +920,9 @@ class WindowsDriver(BaseDriver):
                 and rect.right <= screen_left + screen_width + tolerance_px
                 and rect.bottom <= screen_top + screen_height + tolerance_px
             )
-        candidates = []
+        path = Path(path)
+        attempts = []
+        chosen = None
         for backend, flag in (
             ("printwindow_pw_renderfullcontent", 2),
             ("printwindow", 0),
@@ -744,11 +932,36 @@ class WindowsDriver(BaseDriver):
                 image = self._grab_window_image(hwnd, width, height, flag)
                 from PIL import Image  # noqa: F401 - 确认依赖
 
-                candidates.append((backend, image))
+                verdict = classify_image(image)
             except Exception as exc:  # noqa: BLE001 - 记录失败原因后尝试下一个后端
-                candidates.append((backend, exc))
-        path = Path(path)
-        info = save_usable_image(candidates, path)
+                attempts.append(
+                    {
+                        "backend": backend,
+                        "ok": False,
+                        "reason": f"{type(exc).__name__}: {exc}",
+                    }
+                )
+                continue
+            attempts.append({"backend": backend, "ok": verdict["ok"], "reason": verdict["reason"]})
+            if verdict["ok"]:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                image.save(path, format="PNG")
+                chosen = {"backend": backend, "verdict": verdict}
+                break  # 惰性：首个可用后端即停，不再渲染其余后端
+        if chosen is None:
+            raise DriverError(
+                "没有可用的截图（全黑或全同色的图像不能当成功截图）："
+                + "；".join(f"{item['backend']}: {item['reason']}" for item in attempts)
+            )
+        verdict = chosen["verdict"]
+        info = {
+            "backend": chosen["backend"],
+            "width": verdict["width"],
+            "height": verdict["height"],
+            "black_fraction": verdict.get("black_fraction"),
+            "unique_colors": verdict.get("unique_colors"),
+            "attempts": attempts,
+        }
         data = path.read_bytes()
         return {
             "path": str(path),

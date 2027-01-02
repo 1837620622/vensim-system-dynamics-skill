@@ -111,10 +111,18 @@ def test_version_normalization_and_about_matrix_updates():
 
 
 class FakeUser32:
-    def __init__(self, children=None, iconic=False):
+    def __init__(self, children=None, iconic=False, dialog_hwnd=None):
         self.children = children or {}
         self.iconic = iconic
         self.calls = []
+        self.dialog_hwnd = dialog_hwnd
+        self.dialog_open = True
+
+    def IsWindow(self, hwnd):
+        return not (hwnd == self.dialog_hwnd and not self.dialog_open)
+
+    def IsWindowVisible(self, hwnd):
+        return self.IsWindow(hwnd)
 
     def IsIconic(self, hwnd):
         return self.iconic
@@ -152,6 +160,8 @@ class FakeUser32:
 
     def SendMessageW(self, hwnd, message, wparam, lparam):
         self.calls.append(("SendMessageW", hwnd, message))
+        if message == 0x00F5 and self.dialog_hwnd is not None:
+            self.dialog_open = False  # 模拟点击后对话框消失
         return 0
 
 
@@ -182,15 +192,42 @@ def test_click_matches_only_button_class_not_static_text():
         12: ("Button", "&OK"),
         13: ("wxWindowNR", "OK"),
     }
-    fake = FakeUser32(children=children)
+    fake = FakeUser32(children=children, dialog_hwnd=500)
     driver = _bare_driver(fake)
     found = driver._find_child_button(500, "OK")
     assert found == (12, "Button")
     driver.visible_windows = lambda: [(500, "Message from Vensim")]
     result = driver.dismiss_dialog("OK", None, timeout=0.5)
-    assert result == {"hwnd": 500, "title": "Message from Vensim", "button": "OK"}
+    assert result["hwnd"] == 500 and result["title"] == "Message from Vensim"
+    assert result["button"] == "OK" and result["dismissed"] is True
     clicks = [call for call in fake.calls if call[0] == "SendMessageW"]
     assert clicks == [("SendMessageW", 12, 0x00F5)]  # 发给真 Button，不是 Static 11
+
+
+def test_dismiss_dialog_refuses_main_window_and_checks_disappearance():
+    children = {
+        11: ("Static", "inventory_zh"),
+        12: ("Button", "Close"),
+    }
+    main_title = "Vensim® PLE 11.1.0 : inventory_zh.mdl : Workbench Variable : Time"
+    fake = FakeUser32(children=children, dialog_hwnd=700)
+    driver = _bare_driver(fake)
+    driver.visible_windows = lambda: [(700, main_title)]
+    # 主窗口含 Close 按钮也必须拒绝（Warm2 旧 Bug：把主窗 Close 当 About 点掉）
+    assert driver.dismiss_dialog("Close", ".*", timeout=0.1) is None
+    assert not [call for call in fake.calls if call[0] == "SendMessageW"]
+    # 允许显式 allow_main 时才可点（默认不用）
+    result = driver.dismiss_dialog("Close", None, timeout=0.1, allow_main=True)
+    assert result is not None and result["dismissed"] is True
+    # 对话框点了但没消失 → dismissed=False（不得假报成功）
+    stuck = FakeUser32(children={12: ("Button", "OK")}, dialog_hwnd=800)
+    stuck.open = True
+    stuck.IsWindow = lambda hwnd: True
+    stuck.IsWindowVisible = lambda hwnd: True
+    driver2 = _bare_driver(stuck)
+    driver2.visible_windows = lambda: [(800, "Message from Vensim")]
+    result2 = driver2.dismiss_dialog("OK", None, timeout=0.1)
+    assert result2 is not None and result2["dismissed"] is False and "未消失" in result2["reason"]
 
 
 def test_short_button_labels_do_not_partially_match_other_buttons():
@@ -447,12 +484,12 @@ def test_run_simulation_requires_new_result_file_and_handles_overwrite(tmp_path)
         outname="out2",
     )
     assert report2["ok"] is True and report2["result_file"].endswith("current.vdfx")
-    # 运行后自动处理覆盖询问（Question from Vensim → Yes）
+    # 运行后自动处理覆盖询问（Question from Vensim → Yes）；探测只等 0.3 s（v2.12.0 起非阻塞）
     assert (
         "dismiss_dialog",
         "Yes",
         r"Question from Vensim",
-        1.2,
+        vensim_manual.OVERWRITE_PROBE_SECONDS,
     ) in driver2.calls
 
 

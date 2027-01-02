@@ -5,10 +5,13 @@ from __future__ import annotations
 
 import argparse
 import importlib.metadata
+import importlib.util
 import json
 import os
 import plistlib
 import re
+import shutil
+import subprocess  # nosec B404 # 转交 runtime/wine-run.sh（固定脚本路径，列表参数）
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -47,8 +50,55 @@ def _has_option(args: list[str], option: str) -> bool:
     return False
 
 
+# ---------------------------------------------------------------------------
+# 统一退出码（CLI/MCP 契约，写进 references/RUNTIME_WINE.md）
+#   0 成功/通过；1 检查或步骤失败；2 用法/参数/前置条件错误；3 未检测到 Vensim 或版本门控不满足；
+#   4 运行时不可用（非 Windows/Wine、无 DISPLAY、无 Pillow、wine 启动失败）；5 超时；130 被信号中断。
+# ---------------------------------------------------------------------------
+
+EXIT_CODES = {
+    "success": 0,
+    "failed": 1,
+    "usage": 2,
+    "no_vensim": 3,
+    "runtime_unavailable": 4,
+    "timeout": 5,
+    "interrupted": 130,
+}
+
+_EXIT_BY_CLASS = {
+    "EditionError": EXIT_CODES["no_vensim"],
+    "DriverUnavailable": EXIT_CODES["runtime_unavailable"],
+    "ProcedureTimeout": EXIT_CODES["timeout"],
+    "TimeoutError": EXIT_CODES["timeout"],
+    "StepFailed": EXIT_CODES["failed"],
+    "WindowNotFound": EXIT_CODES["failed"],
+    "DriverError": EXIT_CODES["failed"],
+    "ProcedureError": EXIT_CODES["usage"],
+    "ValueError": EXIT_CODES["usage"],
+    "RuntimeError": EXIT_CODES["usage"],
+    "OSError": EXIT_CODES["usage"],
+    "ImportError": EXIT_CODES["usage"],
+    "TypeError": EXIT_CODES["usage"],
+    "AttributeError": EXIT_CODES["usage"],
+    "KeyError": EXIT_CODES["usage"],
+    "JSONDecodeError": EXIT_CODES["usage"],
+}
+
+
+def exit_code_for_exception(exc: BaseException) -> int:
+    """把异常映射到统一退出码（按类名沿 MRO 查找，不依赖懒加载模块的导入顺序）。"""
+    if isinstance(exc, KeyboardInterrupt):
+        return EXIT_CODES["interrupted"]
+    for cls in type(exc).__mro__:
+        code = _EXIT_BY_CLASS.get(cls.__name__)
+        if code is not None:
+            return code
+    return EXIT_CODES["usage"]
+
+
 def _invoke(module_main: Callable[[], int], argv: list[str], prog: str = "skill.sh") -> int:
-    """以给定参数调用各模块的 main，把常见异常转成一行错误信息。
+    """以给定参数调用各模块的 main，按统一退出码把异常转成一行错误信息。
 
     prog 让子命令帮助的 usage 显示 ``skill.sh 命令`` 而不是脚本文件名。
     """
@@ -58,18 +108,12 @@ def _invoke(module_main: Callable[[], int], argv: list[str], prog: str = "skill.
         return int(module_main() or 0)
     except SystemExit as exc:
         return int(exc.code or 0)
-    except (
-        ValueError,
-        RuntimeError,
-        OSError,
-        ImportError,
-        TypeError,
-        AttributeError,
-        KeyError,
-        json.JSONDecodeError,
-    ) as exc:
+    except KeyboardInterrupt:
+        print("ERROR: 被中断（KeyboardInterrupt），已清理", file=sys.stderr)
+        return EXIT_CODES["interrupted"]
+    except Exception as exc:  # noqa: BLE001 - 统一转成退出码与一行 stderr 说明
         print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
+        return exit_code_for_exception(exc)
     finally:
         sys.argv = old_argv
 
@@ -114,9 +158,11 @@ def dependency_constraints():
     return rows
 
 
-def _native_vensim():
+def _native_vensim(platform_name: str | None = None):
+    """列出本机原生 Vensim 可执行文件；Windows 复用 vensim_editions 的检测（含 venPLE64.exe）。"""
     found = []
-    if sys.platform == "darwin":
+    target = platform_name or os.name
+    if sys.platform == "darwin" and target != "nt":
         for root in (Path("/Applications"), Path.home() / "Applications"):
             for app in root.glob("*Vensim*.app"):
                 info = app / "Contents/Info.plist"
@@ -125,11 +171,32 @@ def _native_vensim():
                     found.append(
                         {"path": str(app), "version": meta.get("CFBundleShortVersionString")}
                     )
-    elif os.name == "nt":
-        for root in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
-            if root:
-                found.extend({"path": str(p)} for p in Path(root).glob("Vensim*/vensim*.exe"))
+    elif target == "nt":
+        import vensim_editions
+
+        for candidate in vensim_editions._windows_candidates():
+            found.append(
+                {
+                    "path": candidate["exe"],
+                    "source": candidate.get("source"),
+                    "install_dir": candidate.get("install_dir"),
+                }
+            )
     return found
+
+
+def runtime_report(include_vensim: bool = False) -> dict:
+    """只读运行时体检（委托 runtime/probe.py）：架构、页大小、ntsync、显示、Wine/模拟器 DLL。"""
+    probe_path = ROOT_DIR / "runtime" / "probe.py"
+    if not probe_path.is_file():
+        return {"error": f"缺少 {probe_path}"}
+    try:
+        spec = importlib.util.spec_from_file_location("vensim_runtime_probe", probe_path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.probe_runtime(include_vensim=include_vensim)
+    except Exception as exc:  # noqa: BLE001 - 体检失败不应阻断 doctor
+        return {"error": f"{type(exc).__name__}: {exc}"}
 
 
 def doctor_report():
@@ -165,7 +232,53 @@ def doctor_report():
         "dependency_constraints": dependency_constraints(),
         "native_vensim": _native_vensim(),
         "plot_fonts": fonts,
+        "runtime": runtime_report(),
     }
+
+
+# ---------------------------------------------------------------------------
+# runtime：跨架构运行时体检 / 冒烟 / BYO 安装清单
+# ---------------------------------------------------------------------------
+
+
+def _runtime_module():
+    probe_path = ROOT_DIR / "runtime" / "probe.py"
+    if not probe_path.is_file():
+        raise RuntimeError(f"缺少运行时探测脚本: {probe_path}")
+    spec = importlib.util.spec_from_file_location("vensim_runtime_probe", probe_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _runtime_cmd(argv: list[str]) -> int:
+    """skill.sh runtime probe|check|install-plan。"""
+    sub = (argv[0] if argv else "probe").lower()
+    rest = argv[1:] if argv else []
+    if sub == "probe":
+        return int(_runtime_module().main(["--probe", *rest]) or 0)
+    if sub == "install-plan":
+        return int(_runtime_module().main(["--install-plan", *rest]) or 0)
+    if sub == "check":
+        script = ROOT_DIR / "runtime" / "wine-run.sh"
+        bash = shutil.which("bash")
+        if os.name == "nt" or not script.is_file() or not bash:
+            report = {
+                "ok": False,
+                "reason": (
+                    "runtime check（Wine + Xvfb 冒烟）只在 Linux/macOS 上有意义；"
+                    "Windows 上直接运行 vensim-selftest"
+                ),
+                "exit_code": EXIT_CODES["runtime_unavailable"],
+            }
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return EXIT_CODES["runtime_unavailable"]
+        result = subprocess.run(  # nosec B603 # 绝对路径 + 列表参数
+            [bash, str(script), "--check", *rest], check=False
+        )
+        return int(result.returncode)
+    print(f"ERROR: 未知 runtime 子命令 {sub}，可用：probe、check、install-plan", file=sys.stderr)
+    return EXIT_CODES["usage"]
 
 
 # ---------------------------------------------------------------------------
@@ -254,13 +367,23 @@ Vensim 真机与手册（Windows）
                                       按过程文件逐步驱动 Vensim、截图并生成 manual.md/html/json
   vensim-selftest --output-dir out     真机自检：打开示例→Check→Units→仿真→截图→小手册
 
+跨架构运行时（x86_64 / ARM64、Wine）
+  runtime probe [--compact]           探测架构/页大小/ntsync/显示/Wine 与模拟器 DLL，给出推荐与回落链
+  runtime check [--json]              无头冒烟：Xvfb + wineserver -p + Wine 与 Windows Python 探测
+  runtime install-plan                打印 BYO 安装清单（官方 URL、大小、SHA-256；仓库不带闭源二进制）
+
 目标驱动流程
   goal run goal.json --output-dir results/goal [--resume] [--check]   （别名 vensim-goal）
                                       按目标规格跑完整条链：建模型→诊断/检验→校准→情景/图表→导出→报告（可选真机手册）
 
 各命令加 --help 查看完整参数；--version 显示版本。排版只改草图坐标与连线形状，不改方程。
 build、cld 有箭头缺极性时退出码为 1，与 check --strict 一致。
-环境变量 VENSIM_SKILL_WORKERS 并行进程数，VENSIM_SKILL_LAYOUT_SECONDS 单个视图排版时间上限（秒）。
+vensim-info / capture / manual / vensim-selftest 的 stdout 只输出一个 JSON 对象（进度日志走 stderr），
+可用 --out-json 落盘、--quiet 静音、manual/selftest 用 --timeout 控制整体超时。
+统一退出码：0 成功/通过；1 检查或步骤失败；2 用法/参数/前置条件错误；3 未检测到 Vensim 或版本门控不满足；
+4 运行时不可用（非 Windows/Wine、无 DISPLAY、无 Pillow、wine 启动失败）；5 超时；130 被信号中断。
+环境变量 VENSIM_SKILL_WORKERS 并行进程数，VENSIM_SKILL_LAYOUT_SECONDS 单个视图排版时间上限（秒），
+VENSIM_SKILL_DRIVE_SETTLE 窗口驱动动作后的固定等待（秒，默认 0.25）。
 源码公开（source-available），商业使用须付费授权（chuankangkk1@gmail.com 或 GitHub 1837620622）。作者 传康KK（万能程序员）。"""
 
 
@@ -340,6 +463,8 @@ def main(argv: list[str] | None = None) -> int:
         import vensim_manual
 
         return _invoke(vensim_manual.main_selftest, rest, "skill.sh vensim-selftest")
+    if cmd == "runtime":
+        return _invoke(lambda: _runtime_cmd(rest), rest, "skill.sh runtime")
     if cmd in {"goal", "vensim-goal"}:
         import goal
 

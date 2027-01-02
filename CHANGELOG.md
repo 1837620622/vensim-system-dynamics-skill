@@ -1,5 +1,57 @@
 # 更新记录
 
+## 2.12.0（2027-01-02）
+
+v2.11.2 只读审计的 6 个 P1 全部修复：真机自检从 48.5 s 降到 11.9 s（4.1×），补上 x86_64 / ARM64 跨架构运行时与 Personal Agent 调用契约，并修正 `dismiss` 假成功与 `doctor` 漏检 `venPLE64.exe`。
+
+### 提速 3×：事件驱动等待替代固定空等（实测 48.5 s → 11.9 s）
+- `vensim_driver.WindowsDriver.wait_ready()`：轮询 0.12 s，看到更新检查（No）/ Splash About（Close）/ 自动备份（No）/ 覆盖询问（Yes）就点掉并验证消失，主窗标题含 `Workbench Variable`（给了模型名时还要含模型名）即返回；`launch` 动作在 `wait_window` 后调用它。
+- 可选对话框超时收紧：自检过程的 5 个 `dismiss` 步骤 20/20/3/8/8 s → 全部 0.5 s（`assets/procedures/selftest.json` 与 `quickstart_inventory_zh.json` 同步）；`run_simulation` 的 `Question from Vensim` 覆盖询问探测 1.2 s → 0.3 s（`OVERWRITE_PROBE_SECONDS`）。
+- `ACTION_SETTLE` 合计 12.1 s → 0.1–0.3 s/步（最大 0.5 s）；驱动层 settle 默认 0.6 → 0.25 s，可用环境变量 `VENSIM_SKILL_DRIVE_SETTLE` 覆盖；`find_window`/`wait_message_dialog`/`dismiss_dialog` 轮询间隔 0.3/0.25/0.4 → 0.15/0.1/0.1 s。
+- 截图质量不足（全黑、被模态框遮挡、尚未绘完）自动重试：最多 5 次、间隔 0.2 s；`manual.json` 的截图记录新增 `screenshot_attempts`。
+- 截图后端惰性：PrintWindow(PW_RENDERFULLCONTENT) → PrintWindow(0) → BitBlt 逐个尝试，首个可用即停，不再一次渲染 3 个后端。
+- 本机实测（x86_64 Wine 11.23 + Vensim PLE 11.1.0，经 `runtime/wine-run.sh`）：墙钟 11.9 s（Python 内 10.49 s），11/11 步 PASS，4 张截图均只用首个后端、零重试；v2.11.2 基线 48.48 s。
+
+### 诚实 dismiss：不再误点主窗口，点完必须验消失
+- `dismiss_dialog` 只认对话框（标准对话框类 `#32770`、已知 Vensim 对话框标题、或调用方给出的具体标题正则），严格排除主窗口（含 `Workbench Variable` 或 `Vensim … : …` 冒号标题）；`allow_main=True` 仅显式可用。
+- 点击后 0.5 s 内复核窗口确实消失，返回 `dismissed: false` + 原因；`dismiss` 动作与覆盖询问遇此情况直接判该步失败（不再假报 ok/PASS）。
+- 实测第 03 步不再出现「对话框「Vensim® PLE 11.1.0 : … : Workbench Variable : Time」点击 Close」：Splash 在 `launch` 阶段由 `wait_ready` 关掉（若有），第 03 步如实写「未出现…（可选步骤，跳过）」。
+
+### `doctor` 漏检 `venPLE64.exe` 修复 + 运行时体检
+- `_native_vensim()` 复用 `vensim_editions._windows_candidates()`；Wine 内实测从 `[]` 变为 `C:\Program Files\Vensim PLE x64\venPLE64.exe`（source=program_files）。
+- `doctor` 新增 `runtime` 段（委托 `runtime/probe.py`）：架构、页大小、内核、glibc、`/dev/ntsync`、`ulimit -n`、`/tmp` 可用空间与文件系统、`DISPLAY`/Xvfb、Wine 版本/prefix/模拟器 DLL 状态与推荐方案。
+
+### CLI / MCP 纯 JSON 契约与统一退出码
+- `vensim-selftest` stdout 只输出一个 JSON 对象（可直接 `json.loads`），进度、`[PASS]/[FAIL]` 明细与错误走 stderr；`vensim-info` / `capture` / `manual` 同样单一 JSON。
+- 新增 `--out-json PATH`（同一份 JSON 落盘）、`--quiet`（静音 stderr）、`manual|selftest --timeout SECONDS`（整体超时，默认 300；到点 `timed_out: true`、退出码 5）。
+- `vensim-selftest` 的 `checks` 覆盖全部 11 步 + 全部截图（之前只列 launch/run/quit），新增 `summary`（`steps_total`/`steps_passed`/`screenshots`/`checks_passed`/`checks_total`）与 `timed_out`。
+- 统一退出码：0 成功/通过；1 检查或步骤失败；2 用法/参数/前置条件错误；3 未检测到 Vensim 或门控不满足；4 运行时不可用（非 Windows/Wine、无 DISPLAY、无 Pillow、wine 启动失败）；5 超时；130 被信号中断。
+
+### 跨架构运行时（x86_64 / ARM64）与 Personal Agent 部署
+- 新增 `runtime/manifest.json`：只记官方下载 URL、字节数与 SHA-256——Hangover 12.0-rc3 六个资产、Hangover 11.16 七个资产、Box64 v0.4.6 五个资产、FEX-2612.1（Release 无二进制资产，只记 release 链接与版本）；Vensim PLE 11.1.0 安装器 135,615,984 B / `43e2a9b0…` 与 `venPLE64.exe` 参考哈希 47,150,048 B / `5b408f02…`。数值取自 2027-01-02 GitHub Releases API 实时抓取，仓库不含任何二进制。
+- 新增 `runtime/probe.py`（纯标准库、只读）：探测 `uname -m`、`getconf PAGESIZE`、glibc、`/etc/os-release`、`/dev/ntsync`、`ulimit -n`、`/tmp` 可用空间/文件系统、`DISPLAY`/Xvfb、Wine 版本/prefix/模拟器 DLL；给出推荐方案与回落链 JSON（x86_64 → 原生 Wine 11.x；aarch64 4K → Hangover+FEX，16K/64K 页风险标记；Windows → windows_native）。
+- 新增 `runtime/wine-run.sh`（免 root，POSIX）：自建 Xvfb 显示号（从 :90 找空位）、`wineserver -p` 常驻复用、每个 `WINEPREFIX` 一把 `flock`（子进程关闭锁 fd，避免常驻 wineserver 持锁）、`WINEDEBUG=-all`、`WINEDLLOVERRIDES=mscoree,mshtml=`、`PYTHONUTF8=1`，退出只清自己的 Xvfb PID 与显示号；`--check` 冒烟输出 JSON；ARM64 默认 `HODLL64=libarm64ecfex.dll`（FEX TSO 默认开），崩溃（退出码 ≥128）记录并回落 `box64ec.dll` + `BOX64_DYNAREC_STRONGMEM=1`；默认不执行 `wineserver -k`（加 `--kill-server` 才清）。
+- `skill.sh runtime probe|check|install-plan` 接入 CLI（`install-plan` 只打印 curl + sha256sum 校验命令，不下载不安装）。
+- 新增 `references/RUNTIME_WINE.md` 与 `docs/DEPLOY_PERSONAL_AGENT.md`（中英 README 与 SKILL.md 均链接）：场景矩阵、x86_64 快速开始、ARM64 Hangover 版本表与回落链、BYO 安装（innoextract 占位 vrf 坑、32 位 Inno 安装器在纯 64 位 wow64 Wine 上 `ShellExecuteEx failed`）、容器约束、并发与 golden prefix、退出码/JSON/MCP/Claude Code/Codex 包装示例、排障表、合规与未验证边界。
+- `SKILL.md` 新增精炼「跨架构运行时（x86_64 / ARM64）与 Personal Agent 调用要点」节（决策树、最优方案、回落链、黄金提速底线、契约）。
+
+### 测试与验证
+- 新增 `tests/test_release_2120.py`（23 项）：`wait_ready` 事件状态机与超时、`dismiss_dialog` 拒绝主窗/验证消失/`allow_main`、截图惰性后端只渲染 1 次、截图重试、纯 JSON stdout + stderr 日志、`--quiet`/`--out-json`、超时退出码 5、`doctor` 识别 `venPLE64.exe` 与 `runtime` 段、退出码映射、驱动 settle 环境变量、launch 调 `wait_ready`、`runtime/probe.py` 的 x86_64/aarch64/4K/16K/64K/ntsync/发行版匹配矩阵、install-plan、manifest schema 与「runtime 目录无二进制」断言、`wine-run.sh` 契约与语法。
+- 真机（Wine 11.23 + Vensim PLE 11.1.0 x64）：`vensim-selftest` 11/11 PASS（11.9 s，stderr 无 Wine fixme/err；`--quiet` 时 stderr 只剩 wine-run 一行日志）、`quickstart` manual 13/13 步 + 6 张截图（13.7 s）、`vensim-info` 识别 PLE、`doctor` 识别 `venPLE64.exe`、`runtime check` ok（1.6–2.1 s）。
+- 本地门禁：`pytest -q`：439 passed, 30 skipped, 2 warnings（30 条 skipped 为未装 PySD/SciPy 等可选依赖的用例，2 条 warnings 是 `test_fonts.py` 故意触发的缺字警告）；`ruff check .` All checks passed；`ruff format --check .` 77 files already formatted；`bandit -r skills/vensim-skill/scripts skills/vensim-skill/runtime -q` 无输出、exit 0；`tools/package_release.py --check` → `version 2.12.0 consistent`。
+
+### 版本
+- 版本号升到 2.12.0：`pyproject.toml`、`scripts/version.py`、`SKILL.md`、中英 README 徽章、`tests/test_skill_distribution.py`；`assets/fonts/README.md` 的打包产物名与成员数同步为 `vensim-skill-v2.12.0.zip`（87 个成员、字体 deflate 后 13,733,951 字节、约 14.1 MB）。
+
+### 安装
+```bash
+npx skills add 1837620622/vensim-system-dynamics-skill --skill vensim-skill
+```
+本发布提供 `vensim-skill-v2.12.0.zip` 与 `SHA256SUMS`（校验值以 `SHA256SUMS` 为准）；压缩包根目录为 `vensim-skill/`，共 87 个文件，含内置字体 `assets/fonts/SourceHanSansSC-Regular.otf` 与 `assets/fonts/LICENSE.txt`。
+
+### 验证与边界
+- 已实测：x86_64 Linux 6.12 + 便携 Wine 11.23 + 真实 Vensim PLE 11.1.0 x64；ARM64 未在 ARM64 宿主实跑（Hangover/FEX/Box64 的兼容性与耗时只有官方 Release/文档依据）；NTSync 无 `/dev/ntsync` 未测；真实 Windows 桌面、Vensim 9/10、DSS 命令脚本未测。
+
 ## 2.11.2（2027-01-02）
 
 v2.11.1 终轮复核（二）记录的 2 处 P3 文档口径清理，无功能代码改动。

@@ -440,6 +440,13 @@ def test_selftest_procedure_reflects_observed_startup_dialogs():
         if step["action"]["type"] == "dismiss"
     ]
     assert buttons == ["No", "Close", "No", "OK", "OK"]
+    # v2.12.0：可选对话框超时收紧到 ≤0.5 s（旧版 20/20/3/8/8 空等）
+    for step in procedure["steps"]:
+        action = step["action"]
+        if action["type"] == "dismiss":
+            assert action["timeout"] <= 0.5 and action.get("optional") is True
+    assert vensim_manual.OVERWRITE_PROBE_SECONDS <= 0.3
+    assert max(vensim_manual.ACTION_SETTLE.values()) <= 0.5
     assert any(step["action"].get("expect_title") for step in procedure["steps"])
     assert "command_script" not in kinds
     quickstart = vensim_manual.load_procedure(
@@ -496,11 +503,11 @@ def test_capture_and_manual_reject_out_of_screen_window(tmp_path, monkeypatch, c
         log=lambda *_: None,
     )
     assert report["ok"] is False and "越界" in report["error"]
-    # 黑图通过 CLI capture 入口必须失败（退出码 2），不能产出成功报告
+    # 黑图通过 CLI capture 入口必须失败（统一退出码：步骤失败 → 1），不能产出成功报告
     monkeypatch.setattr(
         vensim_driver,
         "WindowsDriver",
         lambda *args, **kwargs: ScriptedDriver(black_screenshot=True),
     )
-    assert skill_cli.main(["capture", "--output", str(tmp_path / "cap.png")]) == 2
+    assert skill_cli.main(["capture", "--output", str(tmp_path / "cap.png")]) == 1
     assert "截图" in capsys.readouterr().err

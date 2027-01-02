@@ -8,7 +8,9 @@
 - `skills/vensim-skill/scripts` 保存确定性解析、布局、仿真、审计和绘图代码。
 - `skills/vensim-skill/assets` 放模板、三个中文示例和 `reference_models` 下的 7 个教材模型；新增参考模型必须是可再分发的许可，并附许可证全文。
 - `skills/vensim-skill/references` 是按任务读取的规则与研究边界。
+- `skills/vensim-skill/runtime` 是跨架构运行时：`probe.py`（只读体检）、`manifest.json`（官方下载 URL/大小/SHA-256，不含二进制）、`wine-run.sh`（Xvfb + `wineserver -p` + `flock` 包装器）。
 - `tests` 覆盖核心代码、可选后端、跨平台入口和输出安全。
+- `docs/DEPLOY_PERSONAL_AGENT.md` 是给 Personal Agent / MCP 的部署与调用契约。
 - 本机专属的 `AGENTS.md`、缓存和临时仿真目录不属于发布内容。
 
 ## 本地验证
@@ -20,6 +22,8 @@ python -m ruff check .
 python -m ruff format --check .
 python -m bandit -r skills/vensim-skill/scripts -q
 bash -n skills/vensim-skill/skill.sh
+bash -n skills/vensim-skill/runtime/wine-run.sh
+python3 skills/vensim-skill/runtime/probe.py --compact
 ```
 
 需要可选集成时，再安装对应的 `requirements/pysd.txt`、`analysis.txt` 或 `plots.txt`。这些文件共享 `requirements/constraints.txt` 的安全下限，`doctor` 会报告低于下限的已安装包。

@@ -2,9 +2,9 @@
 name: vensim-skill
 description: "Build, lay out, check and simulate Vensim system dynamics models (.mdl). Use when the user wants a stock-and-flow or causal loop diagram in Vensim, needs an existing MDL tidied (overlapping labels, crossing arrows, messy views), wants polarity and R/B loop checks, or needs reproducible simulation, scenario, sensitivity, calibration or policy runs with publication-quality Python plots. Chinese variable names by default; Windows, macOS and Linux."
 license: "Source-available; non-commercial free, commercial licence required; see LICENSE"
-compatibility: "Python 3.10+ on Windows, macOS and Linux (CI: Ubuntu, macOS, Windows; Python 3.10-3.12). Build, layout, check and the built-in simulation use the standard library only. Optional: PySD for crosscheck, matplotlib for plots, SciPy for calibrate/optimize, networkx for the planarity check. Vensim for native .mdl checks and structure pictures; Vensim DSS for command scripts and Changes (.cin) files (not available in PLE or PLE Plus per Ventana documentation)."
+compatibility: "Python 3.10+ on Windows, macOS and Linux (CI: Ubuntu, macOS, Windows; Python 3.10-3.12). Build, layout, check and the built-in simulation use the standard library only. Optional: PySD for crosscheck, matplotlib for plots, SciPy for calibrate/optimize, networkx for the planarity check. Vensim for native .mdl checks and structure pictures (Windows native, or Wine on Linux: x86_64 measured with Wine 11.23 + Vensim PLE 11.1.0; ARM64 via Hangover+FEX documented, not run on ARM64 here); Vensim DSS for command scripts and Changes (.cin) files (not available in PLE or PLE Plus per Ventana documentation)."
 metadata:
-  version: "2.11.2"
+  version: "2.12.0"
 ---
 
 # Vensim 建模、排版与仿真
@@ -21,6 +21,25 @@ metadata:
 | 日常主路径（AI 沙箱） | 纯 Python 建模、诊断、仿真与全部出图/报告 | Python 3.10+，可选 matplotlib/PySD/SciPy，无显示环境 |
 | GitHub Actions | 只负责冒烟测试与跨平台兼容性回归 | 仓库 CI；真机冒烟脚本 `tools/ci_smoke_windows.py` 需 `VENSIM_PLE_SETUP_URL`（缺失时 skipped）；其 workflow 文件未入库，`.github/workflows/` 目前只有 `validate.yml` |
 | 验证与真实软件截图 | 仅两种方案：① 本地 Windows / macOS 电脑；② 云 Linux + Wine | 该环境里的 Vensim，按需显式运行 |
+
+## 跨架构运行时（x86_64 / ARM64）与 Personal Agent 调用要点
+
+真实 Vensim 验证/截图（`vensim-info` / `vensim-selftest` / `manual` / `capture`）需要 Windows 窗口。Linux 无头环境按架构选：
+
+- **x86_64（实测）**：系统或便携 **Wine 11.x（wow64/amd64）** + Xvfb + **prefix 里的 Windows Python**（`C:\python-embed\python.exe`，不是 Linux 原生 python）。
+- **ARM64（未在 ARM64 实跑）**：**Hangover 12.0-rc3（Debian 12 / Ubuntu 22.04 / 25.10 用 11.16）+ FEX 2612.1**，免 root 解包即用；`HODLL64=libarm64ecfex.dll`、`FEX_TSOENABLED` 保持默认开；4K 页内核优先。回落：同 Wine 换 `box64ec.dll`（`BOX64_DYNAREC_STRONGMEM=1→2`）→ Linux Box64 0.4.6 + x86_64 Wine → qemu-x86_64。16K/64K 页会报警告。
+- **Windows**：直接用 `skill.cmd` 与本机 Vensim，不需要 Wine。
+
+黄金提速与底线（实测 48.5 s → 11.9 s，4.1×）：
+
+- `runtime/wine-run.sh <命令...>` 一键包好：自建 Xvfb 显示号、`wineserver -p` 常驻复用（冷启 4.24 s → 热启 0.064 s/次）、`WINEDEBUG=-all`（stderr 53 KB → 0）、`WINEDLLOVERRIDES=mscoree,mshtml=`、`PYTHONUTF8=1`、每个 `WINEPREFIX` 一把 `flock`；退出只清自己的 PID，**别在共享 prefix 上 `wineserver -k`**（会杀掉别人的任务）。
+- `wait_ready()` 事件驱动等主窗（含 `Workbench Variable`）并顺手点掉 Splash/更新检查/自动备份；可选对话框超时 ≤0.5 s；截图惰性后端（首个可用即停）+ 质量不足自动重试（≤5×0.2 s）。
+- `dismiss_dialog` 只认对话框（`#32770` 或已知标题或具体标题正则），**绝不点主窗口**，点完验证窗口已消失，否则如实失败。
+- 沙箱环境每次 shell 调用都是新 `/tmp`/PID 命名空间：`wineserver -p` 的复用得在**一次调用内**批量跑；长驻容器才能跨调用复用。`/tmp` 只有 128 MB（tmpfs），`ulimit -n=1024`，无 root / binfmt / FUSE。
+- **调用契约**：`vensim-info` / `capture` / `manual` / `vensim-selftest` / `runtime probe|check|install-plan` 的 stdout 只有一个 JSON 对象（日志走 stderr）；`--out-json PATH`、`--quiet`、`manual|selftest --timeout`。退出码：`0` 成功，`1` 检查/步骤失败，`2` 用法，`3` 无 Vensim/门控，`4` 运行时不可用，`5` 超时，`130` 中断。判定看 JSON 的 `pass`/`ok`，失败时退出码不会为 0。
+- 合规：仓库不带任何闭源二进制/安装器/微软字体/第三方 DLL，`runtime/manifest.json` 只存官方 URL + 大小 + SHA-256；Vensim 安装包 BYO（`innoextract` 解包得到的是占位 vrf，不能直接用，不得伪造登记）。
+
+完整部署、环境变量表、BYO 安装、并发与 golden prefix、MCP / Claude Code / Codex 包装、排障表见 [RUNTIME_WINE.md](references/RUNTIME_WINE.md) 与仓库根的 [docs/DEPLOY_PERSONAL_AGENT.md](../../docs/DEPLOY_PERSONAL_AGENT.md)。
 
 ## Vensim 版本兼容（9 / 10 / 11）
 
@@ -44,7 +63,7 @@ metadata:
 10. **结果图用 Python 出，默认 4K。** 数据图、结果图、相位图、小多图、结构图 PNG 默认按 4K（`--size 4k`，3840×2160）出，科研/报告场景用 `--style report`；`goal` 报告流程默认就是 4K + report。`graph`/`compare`/`plot-data` 的命令行 `--size` 默认值保留兼容旧行为（1890×1140），**Agent 调用这些出图命令时默认传 `--size 4k --style report`**（用户明确要求其它尺寸/风格时除外），需要矢量时加 `--formats png,svg,pdf`；`--size 1080p|2k|4k|WxH` 仍可选。坐标框细线、刻度朝内、无网格；颜色和线型同时区分曲线；超过 8 条曲线分组出图（`max_lines`），蒙特卡洛画分位带；数据不平滑、不删点。样式与验收标准见 [RESULT_PLOTS.md](references/RESULT_PLOTS.md)。
 10b. **中文与字体。** Python 出图默认使用内置的 Source Han Sans SC（思源黑体简体 Regular，`assets/fonts/SourceHanSansSC-Regular.otf`，SIL OFL 1.1，中西文同字体同基线）；系统字体只作后备（Windows：Microsoft YaHei、SimHei、SimSun、DengXian；macOS：PingFang SC、Songti SC、STHeiti；Linux：Noto Sans CJK SC、WenQuanYi）。每次出图前逐字检查字形，缺字先换回退字体，仍缺字就列出缺的字符并报警：`audit` 打印缺字警告，`visual --strict` 判不通过，导出清单 `.plot.json` 的 `glyph_coverage` 与 stderr 记录缺字；交付前处理掉 `glyph_missing`。结果图 SVG 文字转路径、PDF 嵌入字体，PNG 保持像素与 DPI；三种样式与 1080p/2k/4k 的字号、字重、行距、边距规范见 [APPEARANCE.md](references/APPEARANCE.md) 与 [RESULT_PLOTS.md](references/RESULT_PLOTS.md)。Vensim 自身字体（草图 `Vensim Sans SC`、图表字体、界面字体）只读诊断见 `vensim-info` 的 `font_diagnostics` 与 [VENSIM_EDITIONS.md](references/VENSIM_EDITIONS.md)；Wine 控件字体替换只属于 Wine 环境，不要改用户注册表。
 11. **结构图从 Vensim 导出。** `preview` 生成的 HTML/SVG/PNG 用估算字宽，只用来定位问题和交付前的结构示意（PNG 可出 1080p/2k/4K）。没有 Vensim 时交付 MDL 和检查报告，并写明“未在 Vensim 中核对”。
-12. **如实报告。** 几何检查通过（`pass`）和已在 Vensim 中核对是两回事；没做的检查不能写成通过。内置引擎或 PySD 的结果不能说成 Vensim 原生运行。真机操作和截图只来自 `manual`/`vensim-selftest` 在真实 Vensim 上的实际执行（本地 Windows/macOS 或云 Linux + Wine）；没有真机运行时不得输出截图或宣称手册已完成。`manual`/`vensim-selftest` 会硬性核对启动对话框（更新检查 No、About Close、自动备份 No）、Check/Units 结果框文本（`Model is OK.` / `Units are OK`）、运行后模型目录出现新的 `.vdfx`，并要求相邻截图 SHA 不同、黑像素占比 ≤ 50%、尺寸合理不越界；任何一步失败都写进手册标为失败并返回非零退出码，绝不写 OK。
+12. **如实报告。** 几何检查通过（`pass`）和已在 Vensim 中核对是两回事；没做的检查不能写成通过。内置引擎或 PySD 的结果不能说成 Vensim 原生运行。真机操作和截图只来自 `manual`/`vensim-selftest` 在真实 Vensim 上的实际执行（本地 Windows/macOS 或云 Linux + Wine）；没有真机运行时不得输出截图或宣称手册已完成。`manual`/`vensim-selftest` 会硬性核对启动对话框（更新检查 No、About Close、自动备份 No）、Check/Units 结果框文本（`Model is OK.` / `Units are OK`）、运行后模型目录出现新的 `.vdfx`，并要求相邻截图 SHA 不同、黑像素占比 ≤ 50%、尺寸合理不越界；任何一步失败都写进手册标为失败并返回非零退出码，绝不写 OK。`vensim-selftest` 的 stdout 是单一 JSON（`pass`、`summary`、`checks`），退出码 0 才代表通过。
 13. **先诊断再结论。** 交付前跑 `diagnose --dt-check`：静态（未定义变量、语法、循环依赖、时间设置）、单位、极性、草图、数值（非有限值/数量级/负存量）问题逐条处理；报告里区分“已在本机验证”和“需要在 Vensim 里核对”。
 
 ## 工作顺序
@@ -88,9 +107,13 @@ metadata:
 ./skill.sh vensim-script work/model_layout.mdl --spec experiment.json --output-dir results/dss   # Vensim DSS 原生结果图（--vensim-11 / --headless 适配 11.1）
 # Windows 真机（需本机安装 Vensim；其他平台只能 --check）：
 ./skill.sh vensim-info
-./skill.sh vensim-selftest --output-dir results/selftest
+./skill.sh vensim-selftest --output-dir results/selftest --quiet --out-json results/selftest.json
 ./skill.sh capture --output figures/vensim_window.png
-./skill.sh manual assets/procedures/quickstart_inventory_zh.json --output-dir results/manual
+./skill.sh manual assets/procedures/quickstart_inventory_zh.json --output-dir results/manual --quiet
+# 跨架构运行时（Linux 无头，x86_64 原生 Wine / ARM64 Hangover+FEX）：
+./skill.sh runtime probe            # 架构/页大小/ntsync/显示/Wine/DLL + 推荐与回落链（JSON）
+./skill.sh runtime install-plan     # BYO 官方 URL + 大小 + SHA-256 与校验命令（JSON，不下载）
+./skill.sh runtime check            # Xvfb + wineserver -p + Wine + Windows Python + vensim-info 冒烟（JSON）
 ./skill.sh goal run goal.json --output-dir results/goal   # 目标驱动：建模型→诊断→校准→情景/图件→导出→报告（别名 vensim-goal）
 ```
 
@@ -126,6 +149,7 @@ metadata:
 | [NOTATION.md](references/NOTATION.md) | 符号、布局、结果图规范的官方与文献依据 |
 | [GOAL.md](references/GOAL.md) | 目标规格字段、阶段产物与通过判据、AI 代理协议 |
 | [VENSIM_EDITIONS.md](references/VENSIM_EDITIONS.md) | PLE/PLE+/Pro/DSS 功能矩阵、快捷键、`vensim-info` 检测来源与门控 |
+| [RUNTIME_WINE.md](references/RUNTIME_WINE.md) | 跨架构运行时（x86_64 原生 Wine / ARM64 Hangover+FEX+Box64 回落）、无头容器约束、BYO 安装、统一退出码/JSON/MCP 契约、排障表 |
 | [SPECIFICATIONS.md](references/SPECIFICATIONS.md) | 建模、实验、校准 JSON 与过程文件字段 |
 | [REFERENCES.md](references/REFERENCES.md) | 规则依据与已知边界 |
 | [reference_models](assets/reference_models/README.md) | 7 个真实教材模型；遇到老化链、绕行支路、多视图时先看作者怎么画 |

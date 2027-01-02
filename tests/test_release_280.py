@@ -588,7 +588,8 @@ def test_capture_and_selftest_with_fake_driver(tmp_path, monkeypatch, capsys):
     if sys.platform != "win32":
         with pytest.raises(vensim_driver.DriverUnavailable, match="Windows"):
             vensim_driver.WindowsDriver()
-        assert skill_cli.main(["capture", "--output", str(tmp_path / "x.png")]) == 2
+        # 统一退出码：运行时不可用 → 4
+        assert skill_cli.main(["capture", "--output", str(tmp_path / "x.png")]) == 4
         assert "Windows" in capsys.readouterr().err
     monkeypatch.setattr(vensim_driver, "WindowsDriver", lambda *a, **k: FakeDriver())
     out = tmp_path / "selftest"
@@ -616,8 +617,10 @@ def test_capture_and_selftest_with_fake_driver(tmp_path, monkeypatch, capsys):
     assert len(shots) >= 6
     assert all(shot["backend"] == "fake" for shot in shots)
     assert all(shot["usable"] in (True, None) for shot in shots)  # 无 Pillow 时 None
-    # 截图 + launch/run/quit 的结果检查
-    assert len(report["checks"]) == len(shots) + 3
+    # 截图 + 全部 11 步（v2.12.0 起 checks 覆盖每一步，不只 launch/run/quit）
+    assert len(report["checks"]) == len(shots) + 11
+    assert report["summary"]["steps_total"] == 11
+    assert report["summary"]["steps_passed"] == 11
     assert all(item["status"] == "PASS" for item in report["checks"])
     capsys.readouterr()
 

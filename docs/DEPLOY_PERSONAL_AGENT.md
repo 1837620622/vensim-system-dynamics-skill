@@ -12,7 +12,7 @@ ARM64 用 **Hangover + FEX**）。详细运行时说明与环境变量见
 npx skills add 1837620622/vensim-system-dynamics-skill --skill vensim-skill
 # 方式 B：直接克隆
 git clone https://github.com/1837620622/vensim-system-dynamics-skill.git
-# 方式 C：下载 Release 的 vensim-skill-v2.12.0.zip 并解压（根目录 vensim-skill/）
+# 方式 C：下载 Release 的 vensim-skill-v2.12.1.zip 并解压（根目录 vensim-skill/）
 ```
 
 入口两个：`skills/vensim-skill/skill.sh`（Linux/macOS）与 `skill.cmd`（Windows）。两者都转发到
@@ -62,8 +62,8 @@ runtime/wine-run.sh vensim-selftest --output-dir 'Z:\out\selftest' --edition ple
 Windows 主机直接用 `skill.cmd`：
 
 ```bat
-skillsvensim-skillskill.cmd doctor
-skillsvensim-skillskill.cmd vensim-selftest --output-dir resultsselftest --quiet
+skills\vensim-skill\skill.cmd doctor
+skills\vensim-skill\skill.cmd vensim-selftest --output-dir results\selftest --quiet
 ```
 
 ## 4. 调用契约（CLI / MCP 通用）
@@ -76,7 +76,7 @@ skillsvensim-skillskill.cmd vensim-selftest --output-dir resultsselftest --quiet
 - 别用"退出码 0 就算过"的简化：应同时看 JSON 的 `pass`/`ok`/`compatible` 字段；本技能保证失败时不会返回 0。
 - `vensim-selftest` 的 JSON 带 `summary`（`steps_total`/`steps_passed`/`screenshots`/`checks_passed`/`checks_total`）与
   `checks[]`（逐步状态 + 截图）；`manual` 的 JSON 带 `ok`、`failed_step`、`error`、`timed_out`、`manual.md/html/json` 路径。
-- 驱动层固定等待可用 `VENSIM_SKILL_DRIVE_SETTLE`（秒，默认 0.25）覆盖；`--quiet` 下 stderr 为 0 字节（`WINEDEBUG=-all`）。
+- 驱动层固定等待可用 `VENSIM_SKILL_DRIVE_SETTLE`（秒，默认 0.25）覆盖；stderr 口径：给 `runtime/wine-run.sh` 自身传 `--quiet`（`runtime/wine-run.sh --quiet <命令> ...`）时 stderr 为 0 字节（`WINEDEBUG=-all`）；仅给 skill 子命令（如 `skill.cmd vensim-selftest --output-dir results\selftest --quiet`，经 `wine-run.sh` 调用时）传 `--quiet` 而没给 `wine-run.sh` 传 `--quiet` 时，stderr 仍会有 `wine-run.sh` 的 1 行日志（约 135 B，形如 `[wine-run] DISPLAY=:90 prefix=... wine=...`）；Windows 主机直接用 `skill.cmd` 不经过 `wine-run.sh`，`--quiet` 下 stderr 为 0 字节。
 
 MCP 工具定义示例（把子进程 stdout 直接当结构化结果）：
 

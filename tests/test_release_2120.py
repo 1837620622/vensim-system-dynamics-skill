@@ -822,3 +822,71 @@ def test_wine_run_sh_contract_and_syntax():
     if bash:
         result = subprocess.run([bash, "-n", str(script)], capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
+
+
+# ---------------------------------------------------------------------------
+# 2.12.1：便携布局 probe（VENSIM_SKILL_WINE_ROOT）与发布包排除仿真产物
+# ---------------------------------------------------------------------------
+
+
+def test_probe_portable_wine_root_layout_uses_root_prefix_and_sysroot_xvfb(tmp_path, monkeypatch):
+    probe = load_probe()
+    monkeypatch.setattr(probe.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(probe, "_which", lambda name: None)
+    root = tmp_path / "wine-runtime"
+    wine = root / "wine" / "wine-11.23-amd64-wow64" / "bin" / "wine"
+    wine.parent.mkdir(parents=True)
+    wine.write_text("#!/bin/sh\necho wine-11.23\n", encoding="utf-8")
+    wine.chmod(0o755)
+    prefix = root / "prefix"
+    prefix.mkdir()
+    (prefix / "system.reg").write_text("WINE REGISTRY Version 2\n", encoding="utf-8")
+    xvfb = root / "sysroot" / "usr" / "bin" / "Xvfb-patched"
+    xvfb.parent.mkdir(parents=True)
+    xvfb.write_text("#!/bin/sh\n", encoding="utf-8")
+    xvfb.chmod(0o755)
+    env = {"VENSIM_SKILL_WINE_ROOT": str(root), "PATH": "/usr/bin:/bin"}
+    facts = probe.collect_facts(env=env, include_vensim=False)
+    assert facts["wine"]["binary"] == str(wine)
+    assert facts["prefix"]["path"] == str(prefix)
+    assert facts["prefix"]["exists"] is True
+    assert facts["prefix"]["system_reg"] is True
+    assert facts["headless"]["xvfb"] == str(xvfb)
+    rec = probe.recommend(facts, load_manifest())
+    assert not any("未找到 Xvfb" in warning for warning in rec["warnings"])
+    # 显式 WINEPREFIX 仍然优先于便携根目录默认值
+    explicit = tmp_path / "explicit-prefix"
+    facts2 = probe.collect_facts(env={**env, "WINEPREFIX": str(explicit)}, include_vensim=False)
+    assert facts2["prefix"]["path"] == str(explicit)
+    # 便携 sysroot 里只有普通 Xvfb 时也能识别
+    plain = root / "sysroot" / "usr" / "bin" / "Xvfb"
+    xvfb.rename(plain)
+    facts3 = probe.collect_facts(env=env, include_vensim=False)
+    assert facts3["headless"]["xvfb"] == str(plain)
+
+
+def test_package_release_excludes_and_rejects_simulation_artifacts(tmp_path, monkeypatch):
+    sys.path.insert(0, str(ROOT / "tools"))
+    import package_release
+
+    for name in ("current.vdfx", "run.vdf", "state.3vmfx", "table.out", "debug.log", "x.tmp"):
+        assert package_release.is_excluded(Path(name)), name
+    relative = {path.relative_to(SKILL).as_posix() for path in package_release.release_files()}
+    assert "assets/examples/current.vdfx" not in relative
+    assert not any(
+        name.lower().endswith((".vdfx", ".vdf", ".3vmfx", ".out", ".log", ".tmp"))
+        for name in relative
+    )
+    fake_skill = tmp_path / "vensim-skill"
+    (fake_skill / "assets/examples").mkdir(parents=True)
+    (fake_skill / "SKILL.md").write_text("ok", encoding="utf-8")
+    (fake_skill / "assets/examples/current.vdfx").write_bytes(b"vdfx")
+    (fake_skill / "assets/examples/ok.mdl").write_text("ok", encoding="utf-8")
+    monkeypatch.setattr(package_release, "SKILL", fake_skill)
+    monkeypatch.setattr(package_release, "ROOT", tmp_path)
+    names = sorted(
+        path.relative_to(fake_skill).as_posix() for path in package_release.release_files()
+    )
+    assert names == ["SKILL.md", "assets/examples/ok.mdl"]
+    with pytest.raises(SystemExit, match="禁止收录"):
+        package_release.verify_release_members([fake_skill / "assets/examples/current.vdfx"])

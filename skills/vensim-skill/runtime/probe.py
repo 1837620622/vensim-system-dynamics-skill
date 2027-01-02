@@ -228,8 +228,13 @@ def _wine_binary(env: dict) -> dict:
 
 def _prefix_info(env: dict, wine_root: str | None) -> dict:
     value = env.get("WINEPREFIX")
+    portable_root = env.get("VENSIM_SKILL_WINE_ROOT")
     if value:
         prefix = Path(value)
+    elif portable_root:
+        # 与 wine-run.sh 一致：便携布局的 prefix 在 $VENSIM_SKILL_WINE_ROOT/prefix，
+        # 不在 wine 版本目录（$ROOT/wine/<版本>/）下。
+        prefix = Path(portable_root) / "prefix"
     elif wine_root:
         prefix = Path(wine_root) / "prefix"
     else:
@@ -280,15 +285,20 @@ def _wine_dlls(wine_root: str | None, prefix: str | None) -> dict:
 
 
 def _xvfb_path(env: dict) -> str | None:
-    for key in ("VENSIM_SKILL_XVFB",):
-        value = env.get(key)
-        if value and Path(value).is_file():
-            return value
+    value = env.get("VENSIM_SKILL_XVFB")
+    if value and Path(value).is_file():
+        return str(value)
+    # 与 wine-run.sh 一致：未设 VENSIM_SKILL_SYSROOT 时，便携根目录下的 sysroot 自动生效。
     sysroot = env.get("VENSIM_SKILL_SYSROOT")
+    if not sysroot:
+        portable_root = env.get("VENSIM_SKILL_WINE_ROOT")
+        if portable_root and (Path(portable_root) / "sysroot").is_dir():
+            sysroot = str(Path(portable_root) / "sysroot")
     if sysroot:
-        patched = Path(sysroot) / "usr" / "bin" / "Xvfb-patched"
-        if patched.is_file():
-            return str(patched)
+        for name in ("Xvfb-patched", "Xvfb"):
+            candidate = Path(sysroot) / "usr" / "bin" / name
+            if candidate.is_file():
+                return str(candidate)
     return _which("Xvfb")
 
 

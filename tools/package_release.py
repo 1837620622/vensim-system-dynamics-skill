@@ -3,13 +3,16 @@
 
 用法（仓库根目录）：
 
-    python tools/package_release.py [--out dist] [--version X.Y.Z]
+    python tools/package_release.py [--out dist] [--version X.Y.Z] [--check]
 
-- 压缩包根目录为 vensim-skill/，内容为 skills/vensim-skill/ 下的全部发布文件；
-  不收录 __pycache__、*.pyc、*.backup.mdl、*.layout_report.json、work/、results/。
+- 压缩包根目录为 vensim-skill/，只收录 skills/vensim-skill/ 下 git 跟踪的发布文件；
+  不收录 __pycache__、*.pyc、*.backup.mdl、*.layout_report.json、work/、results/，也明确排除
+  Vensim 仿真与临时产物：*.vdfx、*.vdf、*.3vmfx、*.out、*.log、*.tmp 以及 .DS_Store/Thumbs.db/AGENTS.md。
+- 打包前先验：成员里一旦出现上述禁止扩展名，或（git 检出中）出现未跟踪文件，直接报错退出；
+  写入后再次检查 zip 成员表，确保不夹带生成/仿真产物。
 - 成员按路径排序，时间戳固定为 1980-01-01，同一份源码重复打包得到相同 ZIP 和 SHA-256。
-- 打包前校验 pyproject.toml、skills/vensim-skill/SKILL.md、skill_cli.py（或 version.py）
-  和两份 README 徽章的版本号一致，不一致直接退出。
+- 校验 pyproject.toml、skills/vensim-skill/SKILL.md、skill_cli.py（或 version.py）
+  和两份 README 徽章的版本号一致；--check 只校验版本与发布文件卫生，不打包。
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import re
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -24,8 +28,40 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills/vensim-skill"
 ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
-EXCLUDED_PARTS = {"__pycache__", "work", "results", ".pytest_cache", ".ruff_cache"}
-EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".backup.mdl", ".layout_report.json"}
+EXCLUDED_PARTS = {
+    "__pycache__",
+    "work",
+    "results",
+    ".pytest_cache",
+    ".ruff_cache",
+    "build",
+    "dist",
+    ".git",
+}
+EXCLUDED_NAMES = {".DS_Store", "Thumbs.db", "AGENTS.md"}
+EXCLUDED_SUFFIXES = {
+    ".pyc",
+    ".pyo",
+    ".vdfx",
+    ".vdf",
+    ".3vmfx",
+    ".out",
+    ".log",
+    ".tmp",
+}
+# 这些后缀出现在成员列表里即视为生成/仿真/临时产物，直接报错（双保险：先过滤、再断言）
+FORBIDDEN_RELEASE_ENDS = (
+    ".pyc",
+    ".pyo",
+    ".backup.mdl",
+    ".layout_report.json",
+    ".vdfx",
+    ".vdf",
+    ".3vmfx",
+    ".out",
+    ".log",
+    ".tmp",
+)
 
 
 def declared_version() -> str:
@@ -68,6 +104,16 @@ def version_mismatches(version: str) -> list[str]:
     return problems
 
 
+def is_excluded(path: Path) -> bool:
+    """生成/仿真/临时产物：不进发布包。"""
+    name = path.name
+    if path.suffix.lower() in EXCLUDED_SUFFIXES:
+        return True
+    if name.endswith((".backup.mdl", ".layout_report.json")):
+        return True
+    return name in EXCLUDED_NAMES
+
+
 def release_files() -> list[Path]:
     files = []
     for path in sorted(SKILL.rglob("*")):
@@ -76,16 +122,51 @@ def release_files() -> list[Path]:
         relative = path.relative_to(SKILL)
         if any(part in EXCLUDED_PARTS for part in relative.parts):
             continue
-        if path.suffix in EXCLUDED_SUFFIXES or path.name.endswith(".backup.mdl"):
+        if is_excluded(path):
             continue
         files.append(path)
     return files
+
+
+def _git_tracked_skill_files() -> set[str] | None:
+    """git 检出时返回 skills/vensim-skill 下已跟踪文件（仓库相对路径）；非 git 环境返回 None。"""
+    if not (ROOT / ".git").exists():
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(ROOT), "ls-files", "-z", "--", "skills/vensim-skill"],
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    return {item for item in result.stdout.decode("utf-8").split("\0") if item}
+
+
+def verify_release_members(members: list[Path]) -> None:
+    """构建前先验：禁止扩展名或未跟踪文件一旦出现在成员列表里即报错。"""
+    problems = []
+    for path in members:
+        relative = path.relative_to(SKILL).as_posix()
+        if is_excluded(path) or path.name.lower().endswith(FORBIDDEN_RELEASE_ENDS):
+            problems.append(f"禁止收录的生成/仿真产物: {relative}")
+    tracked = _git_tracked_skill_files()
+    if tracked is not None:
+        for path in members:
+            repo_relative = path.relative_to(ROOT).as_posix()
+            if repo_relative not in tracked:
+                problems.append(f"未跟踪文件（不在 git 中）: {path.relative_to(SKILL).as_posix()}")
+    if problems:
+        raise SystemExit("ERROR: 发布包成员校验失败:\n  " + "\n  ".join(problems))
 
 
 def build_zip(version: str, out_dir: Path) -> tuple[Path, Path, int]:
     out_dir.mkdir(parents=True, exist_ok=True)
     archive = out_dir / f"vensim-skill-v{version}.zip"
     members = release_files()
+    verify_release_members(members)
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         for path in members:
             arcname = "vensim-skill/" + path.relative_to(SKILL).as_posix()
@@ -93,6 +174,11 @@ def build_zip(version: str, out_dir: Path) -> tuple[Path, Path, int]:
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
             zf.writestr(info, path.read_bytes(), compresslevel=9)
+    with zipfile.ZipFile(archive) as written:
+        for name in written.namelist():
+            if name.lower().endswith(FORBIDDEN_RELEASE_ENDS):
+                archive.unlink(missing_ok=True)
+                raise SystemExit(f"ERROR: 压缩包混入禁止的生成/仿真产物: {name}")
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     sums = out_dir / "SHA256SUMS"
     sums.write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
@@ -103,7 +189,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
     parser.add_argument("--version", help="期望版本号；不写时读源码里的版本")
-    parser.add_argument("--check", action="store_true", help="只校验版本一致，不打包")
+    parser.add_argument("--check", action="store_true", help="只校验版本一致与发布文件卫生，不打包")
     args = parser.parse_args(argv)
     version = args.version or declared_version()
     problems = version_mismatches(version)
@@ -112,9 +198,19 @@ def main(argv=None) -> int:
             print(f"ERROR: {item}", file=sys.stderr)
         return 1
     if args.check:
-        print(f"version {version} consistent")
+        members = release_files()
+        try:
+            verify_release_members(members)
+        except SystemExit as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        print(f"version {version} consistent ({len(members)} files, clean)")
         return 0
-    archive, sums, count = build_zip(version, args.out)
+    try:
+        archive, sums, count = build_zip(version, args.out)
+    except SystemExit as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
     print(f"{archive} ({count} files)")
     print(sums.read_text(encoding="utf-8").strip())
     return 0

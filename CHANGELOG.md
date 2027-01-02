@@ -1,5 +1,42 @@
 # 更新记录
 
+## 2.12.1（2027-01-02）
+
+v2.12.0 独立复核查出的 4 项（1 P1 + 2 P2 + 1 P3）全部修复：发布包从干净克隆打包并固化排除仿真产物，`runtime probe` 在便携布局下给出真实 prefix 与 Xvfb，修正部署文档反斜杠丢失与 stderr 口径。
+
+### P1：发布包夹带 gitignored `current.vdfx`、不可复现
+- `tools/package_release.py` 明确排除 Vensim 仿真与临时产物 `*.vdfx`、`*.vdf`、`*.3vmfx`、`*.out`、`*.log`、`*.tmp`（以及 `.DS_Store`、`Thumbs.db`、`AGENTS.md`、`build/`、`dist/`）；打包前先验成员列表：出现禁止扩展名、或（git 检出中）出现未跟踪文件即报错退出；写入后再查一次 zip 成员表。
+- 本版从干净克隆的提交打包：`vensim-skill-v2.12.1.zip` 共 86 个成员、零 `current.vdfx`；同一份源码连打两次，字节数与 SHA-256 完全一致。
+- 成员数口径改如实：`assets/fonts/README.md` 与本文件 86 个文件（v2.12.0 写的 87 是脏工作树数字，仓库为 86）。
+
+### P2-1：`runtime/probe.py` 便携布局路径与 Xvfb 探测
+- 设置 `VENSIM_SKILL_WINE_ROOT` 时，`_prefix_info` 默认路径改为 `$VENSIM_SKILL_WINE_ROOT/prefix`（与 `wine-run.sh` 一致），不再落到 wine 版本目录下的 `prefix`；显式 `WINEPREFIX` 仍然优先。
+- `_xvfb_path` 在未设 `VENSIM_SKILL_SYSROOT` 时自动采用 `$VENSIM_SKILL_WINE_ROOT/sysroot`，依次查找 `usr/bin/Xvfb-patched` 与 `usr/bin/Xvfb`，与 `wine-run.sh` 对齐。
+- 本机 `VENSIM_SKILL_WINE_ROOT=/workspace/tmp/wine-runtime` 实跑 `skill.sh runtime probe`：`prefix.path=/workspace/tmp/wine-runtime/prefix`、`exists:true`、`system_reg:true`、`xvfb=/workspace/tmp/wine-runtime/sysroot/usr/bin/Xvfb-patched`、`warnings:[]`（无「未找到 Xvfb」）、stderr 0 字节。
+- `tests/test_release_2120.py` 新增 2 项单测：便携布局（prefix 路径、Xvfb-patched 与普通 Xvfb、`WINEPREFIX` 优先）和发布包排除/拒绝仿真产物。
+
+### P2-2：`docs/DEPLOY_PERSONAL_AGENT.md` 第 65–66 行反斜杠丢失
+- 修复为 `skills\vensim-skill\skill.cmd doctor` 与 `skills\vensim-skill\skill.cmd vensim-selftest --output-dir results\selftest --quiet`；全文复查未发现其他反斜杠丢失。
+
+### P3-1：`docs/DEPLOY_PERSONAL_AGENT.md` §4 stderr 口径
+- 写清：传 `wine-run.sh --quiet` 时 stderr 为 0 字节（`WINEDEBUG=-all`）；仅给 skill 子命令传 `--quiet` 而 `wine-run.sh` 未加 `--quiet` 时（经 `wine-run.sh` 调用），stderr 仍有 `wine-run.sh` 的 1 行日志（约 135 B）；Windows 主机直接用 `skill.cmd` 不经过 `wine-run.sh`，`--quiet` 下 stderr 为 0 字节。
+
+### 测试与验证
+- 本地门禁：`pytest -q`：441 passed, 30 skipped, 2 warnings（30 条 skipped 为未装 PySD/SciPy 等可选依赖的用例，2 条 warnings 是 `test_fonts.py` 故意触发的缺字警告）；`ruff check .` All checks passed；`ruff format --check .` 77 files already formatted；`bandit -r skills/vensim-skill/scripts skills/vensim-skill/runtime -q` 无输出、exit 0；`bash -n` 两个脚本 OK；`tools/package_release.py --check` → `version 2.12.1 consistent (86 files, clean)`。
+- 发布可复现：干净克隆连打两次字节数与 SHA-256 一致；tag 全新克隆重建、重新下载的 Release 资产、`SHA256SUMS` 与 GitHub API digest 五方一致（SHA-256 见 `SHA256SUMS` 与 Release 资产说明）。
+
+### 版本
+- 版本号升到 2.12.1：`pyproject.toml`、`scripts/version.py`、`SKILL.md`、中英 README 徽章、`tests/test_skill_distribution.py`；`assets/fonts/README.md` 的打包产物名与成员数同步为 `vensim-skill-v2.12.1.zip`（86 个成员、字体 deflate 后 13,733,951 字节、约 14.1 MB）；`docs/DEPLOY_PERSONAL_AGENT.md` 的下载包名同步为 `vensim-skill-v2.12.1.zip`。
+
+### 安装
+```bash
+npx skills add 1837620622/vensim-system-dynamics-skill --skill vensim-skill
+```
+本发布提供 `vensim-skill-v2.12.1.zip` 与 `SHA256SUMS`（校验值以 `SHA256SUMS` 为准）；压缩包根目录为 `vensim-skill/`，共 86 个文件，含内置字体 `assets/fonts/SourceHanSansSC-Regular.otf` 与 `assets/fonts/LICENSE.txt`。
+
+### 验证与边界
+- 本版为复核项修复：`runtime/probe.py` 修复已在本机便携 Wine 运行时实测 `runtime probe`；未改动 Vensim 驱动/自检逻辑，真机 `vensim-selftest` 结果沿用 v2.12.0（11/11 PASS，11.9 s 墙钟）；ARM64 未在 ARM64 宿主实跑、NTSync 未测、真实 Windows 桌面/Vensim 9/10/DSS 命令脚本未测。
+
 ## 2.12.0（2027-01-02）
 
 v2.11.2 只读审计的 6 个 P1 全部修复：真机自检从 48.5 s 降到 11.9 s（4.1×），补上 x86_64 / ARM64 跨架构运行时与 Personal Agent 调用契约，并修正 `dismiss` 假成功与 `doctor` 漏检 `venPLE64.exe`。

@@ -361,18 +361,24 @@ def test_screenshot_quality_retries_until_paint_finishes(tmp_path):
 
 
 class BaseFake(vensim_driver.BaseDriver):
-    def __init__(self, black_shots=0, dismiss_result=None):
+    def __init__(self, black_shots=0, dismiss_result=None, launch_sleep=0.0):
         self.calls = []
         self.window = 10
         self.dialog = 20
         self.shots = 0
         self.black_shots = black_shots
         self.dismiss_result = dismiss_result
+        self.launch_sleep = launch_sleep
         self.model_path = None
         self.message_texts = ["Model is OK.", "Units are OK"]
 
     def launch(self, exe, args=()):
         self.calls.append(("launch", str(exe), list(args)))
+        if self.launch_sleep:
+            # 让整体超时确定性触发（Windows 上 time.monotonic() 分辨率约 15.6 ms）
+            import time
+
+            time.sleep(self.launch_sleep)
         if args and str(args[0]).lower().endswith(".mdl"):
             self.model_path = str(args[0])
 
@@ -506,7 +512,7 @@ def test_selftest_stdout_is_single_json_and_logs_go_to_stderr(tmp_path, monkeypa
 
 def test_selftest_timeout_returns_exit_code_5(tmp_path, monkeypatch, capsys):
     pytest.importorskip("PIL")
-    monkeypatch.setattr(vensim_driver, "WindowsDriver", lambda *a, **k: BaseFake())
+    monkeypatch.setattr(vensim_driver, "WindowsDriver", lambda *a, **k: BaseFake(launch_sleep=0.08))
     rc = skill_cli.main(
         [
             "vensim-selftest",
@@ -517,7 +523,7 @@ def test_selftest_timeout_returns_exit_code_5(tmp_path, monkeypatch, capsys):
             "--vensim-exe",
             r"C:\Vensim\venPLE64.exe",
             "--timeout",
-            "0.0001",
+            "0.02",
             "--quiet",
         ]
     )

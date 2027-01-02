@@ -1,5 +1,33 @@
 # 更新记录
 
+## 2.11.2（2027-01-02）
+
+v2.11.1 终轮复核（二）记录的 2 处 P3 文档口径清理，无功能代码改动。
+
+### README 样张说明改如实
+- `README.md` / `README.en.md` 字体一节原写「下方 4K 样张全部用内置字体重新渲染，无裁切、无重叠、无大片空白」，与下方 `health_overview_4k.png` 的 Delivery 视图保留约 247 px 空白带的说明矛盾。现改为：结果图（折线、相位图、小多图）4K 样张无裁切、无重叠、无大片空白；结构图 `ev_adoption_zh_4k.png` 同样如此；`health_overview_4k.png` 的 Delivery 视图因断开子组按原坐标保留，仍留约 247 px 空白带（见下方表格说明）。中英文同步。
+- 用 `git grep` 复查全文，其余「无大片空白 / 不留大片空白」只出现在 `references/NOTATION.md` 对结果图的验收标准与 `references/RESULT_PLOTS.md` 的留白阈值表中（结构图定尺寸 4K/1080p 的面积阈值另列为 ≥ 55%），未再发现与实际样张矛盾的笼统断言。
+
+### Release 正文与 CHANGELOG 逐字一致
+- 本版 Release 正文直接取自本小节原文，与 `CHANGELOG.md` 2.11.2 小节逐字一致，不再另写扩展版。
+
+### 版本
+- 版本号升到 2.11.2：`pyproject.toml`、`skills/vensim-skill/scripts/version.py`、`skills/vensim-skill/SKILL.md`、中英 README 徽章、`tests/test_skill_distribution.py`；`skills/vensim-skill/assets/fonts/README.md` 的打包产物名同步为 `vensim-skill-v2.11.2.zip`（82 个成员、字体 deflate 后 13,733,951 字节、约 14.1 MB，不写精确 zip 字节数）；`tools/package_release.py --check` → `version 2.11.2 consistent`。
+
+### 本地门禁
+- `pytest -q`：443 passed, 2 skipped, 2 warnings（仅 `tests/test_fonts.py::test_export_warns_and_logs_missing_glyphs` 故意触发的 2 条缺字警告）。
+- `ruff check .` All checks passed；`ruff format --check .` 53 files already formatted；`python -m compileall -q skills tools tests` 通过；`bandit -r skills/vensim-skill/scripts` No issues identified、0 WARNING、exit 0。
+
+### 安装
+```bash
+npx skills add 1837620622/vensim-system-dynamics-skill --skill vensim-skill
+```
+本发布提供 `vensim-skill-v2.11.2.zip` 与 `SHA256SUMS`（校验值以 `SHA256SUMS` 为准）；压缩包根目录为 `vensim-skill/`，共 82 个文件，含内置字体 `assets/fonts/SourceHanSansSC-Regular.otf` 与 `assets/fonts/LICENSE.txt`。
+
+### 验证与边界
+- 本版只改文档与版本号，未改动脚本逻辑；本地门禁见上。真机（Wine 11.23 + 真实 Vensim PLE 11.1.0）验证沿用 v2.11.1（`vensim-selftest` 11/11，`current.vdfx` 6,603 字节），本版未重跑。
+- 与 2.11.0 相同的验证边界仍然成立：Vensim 9/10 本环境无可执行文件未实跑；真实 Windows 桌面未验证；Vensim DSS 命令脚本未在 DSS 真机执行；草图 `preview` SVG/HTML 与 `manual.html` 依赖查看机器的中文字体（CSS 回退栈，不含嵌入字体）；参考模型 `health_model` 的 Delivery 视图在参考模型自身的布局里就有与主体分离的 `Productivity Ratio` / `Workyear Ratio` 组，预览不重排模型坐标。
+
 ## 2.11.1（2027-01-02）
 
 v2.11.0 独立复核（零不一致，无 P0/P1/P2）记录的 P3 小项清理。

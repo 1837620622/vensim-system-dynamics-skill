@@ -2,7 +2,7 @@
 
 [![Validate skill](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml/badge.svg)](https://github.com/1837620622/vensim-system-dynamics-skill/actions/workflows/validate.yml)
 [![Release](https://img.shields.io/github/v/release/1837620622/vensim-system-dynamics-skill)](https://github.com/1837620622/vensim-system-dynamics-skill/releases/latest)
-![Version](https://img.shields.io/badge/version-2.11.1-2f6f9f)
+![Version](https://img.shields.io/badge/version-2.11.2-2f6f9f)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)
 ![License](https://img.shields.io/badge/license-source--available%20%7C%20commercial%20paid-8a8a8a)
 
@@ -48,7 +48,7 @@
 - **回退顺序**：内置思源黑体 → 平台字体链（Windows：Microsoft YaHei、SimHei、SimSun、DengXian；macOS：PingFang SC、Songti SC、STHeiti；Linux：Noto Sans CJK SC、WenQuanYi Zen Hei / Micro Hei）→ 其它已安装的 CJK 字体。系统字体只作后备。
 - **逐字符字形检查**：每次出图前按 matplotlib 字体字符表逐字核对；缺字先换回退字体，仍缺字就明确列出缺的字符并报警（`warnings` + stderr + `.plot.json` 的 `glyph_coverage`）。`audit` 打印缺字警告，`visual --strict` 遇缺字判不通过；`preview` 与 `manual` 导出同样记录 `glyph_coverage`。测试在 Linux CI 用真实缺字模型回归（`tests/test_fonts.py`），并验证内置字体覆盖 GB2312 全部 6763 个汉字与技能全部内置中文文案。
 - **导出不依赖本机字体**：结果图 SVG 用 `svg.fonttype='path'`（文字转路径），PDF 用 `pdf.fonttype=42`（嵌入字体子集），PNG 保持指定像素与 DPI；在没装该字体的机器上打开也不乱码。草图 `preview` 的 SVG/HTML 与 `manual.html` 是浏览器文档，使用 CSS 字体栈（思源黑体优先，接各平台中文字体），不含嵌入字体；`manual` 里的截图直接来自真实 Vensim 窗口。
-- **排版规范**：`default` / `plain` / `report` 三种样式与 `1080p` / `2k` / `4k` 预设共用同一套字号比例（随画布宽度缩放：1080p@300dpi 约 1.016 倍、2K 约 1.355 倍、4K 约 2.032 倍；标题 = 正文 +1 pt、轴标题 = 正文 12 pt、刻度 0.9 倍、图例/曲线编号 11 pt、面板编号 0.95 倍、图内注释 7.2×scale；字重统一 Regular，行距 1.25，`tight_layout` 边距 0.4 in，刻度朝内），清单 `typography` 字段逐项记录；完整表格见 [APPEARANCE.md](skills/vensim-skill/references/APPEARANCE.md) 与 [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md)。下方 4K 样张全部用内置字体重新渲染，无裁切、无重叠、无大片空白。
+- **排版规范**：`default` / `plain` / `report` 三种样式与 `1080p` / `2k` / `4k` 预设共用同一套字号比例（随画布宽度缩放：1080p@300dpi 约 1.016 倍、2K 约 1.355 倍、4K 约 2.032 倍；标题 = 正文 +1 pt、轴标题 = 正文 12 pt、刻度 0.9 倍、图例/曲线编号 11 pt、面板编号 0.95 倍、图内注释 7.2×scale；字重统一 Regular，行距 1.25，`tight_layout` 边距 0.4 in，刻度朝内），清单 `typography` 字段逐项记录；完整表格见 [APPEARANCE.md](skills/vensim-skill/references/APPEARANCE.md) 与 [RESULT_PLOTS.md](skills/vensim-skill/references/RESULT_PLOTS.md)。下方结果图（折线、相位图、小多图）4K 样张全部用内置字体重新渲染，无裁切、无重叠、无大片空白；结构图样张中 `ev_adoption_zh_4k.png` 同样无裁切、无重叠、无大片空白，`health_overview_4k.png` 的 Delivery 视图因断开子组按原坐标保留，仍留约 247 px 空白带（见下方表格说明）。
 - **Vensim 自己的字体**：`vensim-info` 的 `font_diagnostics` 只读报告 Vensim 自带字体（安装到 `Windows\Fonts` 的 `VensimSansSC-*.otf` 等）、系统 CJK 字体、`venple.ini` 的 `DefaultFonts` / `GraphFonts` / `GraphLegendFonts` / `PrintFonts` / `DefaultVariableFace` 键与 Wine 注册表 `Fonts\Replacements` 状态。MDL 词对象的字体字段由 `build` 写 `Vensim Sans SC|12`（`sketch.font_family` / `font_size` 可改）；Vensim 自定义图没有字体字段，须在 Vensim Tools → Options 的 Fonts / Graphs 页设置（官方帮助）。Wine 下 `Select View` 等控件显示方块时，把 `HKCU\Software\Wine\Fonts\Replacements` 的 `MS Shell Dlg` / `Tahoma` 等映射到 `Vensim Sans SC`——这是 Wine 前缀级配置，真实 Windows 不需要，skill 只读检测、不改注册表。详见 [VENSIM_EDITIONS.md](skills/vensim-skill/references/VENSIM_EDITIONS.md)。
 
 ## 版本兼容（Vensim 9 / 10 / 11）
